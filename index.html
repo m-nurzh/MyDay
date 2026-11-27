@@ -540,6 +540,14 @@ button,a,label,input,select{touch-action:manipulation;-webkit-tap-highlight-colo
 .chat-form textarea:focus{outline:2px solid var(--accent);outline-offset:0;border-color:transparent}
 .chat-send{width:42px;height:42px;padding:0;font-size:17px;border-radius:12px}
 .chat-send:disabled{opacity:.5;cursor:default}
+.chat-mic{width:42px;height:42px;padding:0;font-size:17px;border-radius:12px;flex:none}
+.chat-mic.on{background:var(--danger);border-color:var(--danger);color:#fff;animation:micp 1.2s infinite}
+@keyframes micp{0%,100%{box-shadow:0 0 0 0 color-mix(in srgb,var(--danger) 45%,transparent)}50%{box-shadow:0 0 0 7px transparent}}
+.chat-st{font-size:12.5px;color:var(--muted);font-weight:700;margin-top:4px}
+#chat-live .typing{padding:4px 2px!important;display:inline-flex}
+.chat-undo{margin-top:8px;border:1px solid var(--line);background:var(--paper);color:var(--ink);border-radius:9px;padding:5px 10px;font:700 12.5px var(--font);cursor:pointer}
+.chat-undo:hover{border-color:var(--danger);color:var(--danger)}
+.chat-card .ai-alts .btn{font-size:13px}
 @media (hover:none){.chat-form textarea{font-size:16px}}
 @media (max-width:620px){
   .chat{inset:0;width:100%;height:100dvh;border-radius:0;border:0}
@@ -799,7 +807,7 @@ button,a,label,input,select{touch-action:manipulation;-webkit-tap-highlight-colo
   </div>
   <div class="chat-log" id="chat-log" role="log" aria-live="polite"></div>
   <div class="chat-chips" id="chat-chips"></div>
-  <form class="chat-form" id="chat-form"><textarea id="chat-in" rows="1" maxlength="1500" placeholder="Напишите сообщение…" aria-label="Напишите сообщение…"></textarea><button type="submit" class="btn primary chat-send" id="chat-send" aria-label="Отправить">➤</button></form>
+  <form class="chat-form" id="chat-form"><textarea id="chat-in" rows="1" maxlength="1500" placeholder="Напишите сообщение…" aria-label="Напишите сообщение…"></textarea><button type="button" class="btn chat-mic" id="chat-mic" data-chat="mic" title="Голосовой ввод" aria-label="Голосовой ввод" hidden>🎤</button><button type="submit" class="btn primary chat-send" id="chat-send" aria-label="Отправить">➤</button></form>
 </section>
 <div class="auth" id="auth" role="dialog" aria-modal="true" aria-labelledby="auth-h"><div class="auth-bg"></div><div class="auth-lang" id="auth-lang" role="group" aria-label="Язык / Language"></div><div class="auth-wrap"><div class="auth-card" id="auth-card"><div class="auth-brand"><div class="auth-mark">📅</div><div class="auth-logo">MyDay</div></div></div><div class="auth-feats" id="auth-feats"></div></div></div>
 <div class="toasts" id="toasts" aria-live="polite"></div>
@@ -2139,6 +2147,7 @@ function LT(ru,en,kk){X(ru,en,kk);return L.apply(null,[ru].concat([].slice.call(
 [
  ['Напишите сообщение…','Type a message…','Хабарлама жазыңыз…'],
  ['Отправить','Send','Жіберу'],
+ ['Голосовой ввод','Voice input','Дауыспен енгізу'],
  ['Форма плана','Plan form','Жоспар пішіні'],
  ['Настройки ИИ','AI settings','ЖИ баптаулары'],
  ['Очистить чат','Clear chat','Чатты тазалау'],
@@ -2153,15 +2162,38 @@ function LT(ru,en,kk){X(ru,en,kk);return L.apply(null,[ru].concat([].slice.call(
 
 const API_URL='https://api.anthropic.com/v1/messages';
 const CHAT_MODELS=[['claude-sonnet-5-5','Sonnet 5.5'],['claude-haiku-5-5','Haiku 5.5'],['claude-opus-5-5','Opus 5.5']];
-const CHIPS=[
- ['Что у меня сегодня?','What do I have today?','Бүгін менде не бар?'],
- ['Что у меня завтра?','What do I have tomorrow?','Ертең менде не бар?'],
- ['Добавь тренировку завтра в 18:00 1ч','Add workout tomorrow at 18:00 1h','Ертең 18:00-де жаттығу қос 1сағ'],
- ['Помоги спланировать день','Help me plan my day','Күнімді жоспарлауға көмектес']
-];
+/* подсказки зависят от ситуации: просрочки, время суток, что осталось сегодня */
+function overdueTasks(){const t=todayKey(),lim=addDays(t,-14);return S.tasks.filter(x=>!isRep(x)&&!x.done&&!x.brk&&x.date<t&&x.date>=lim)}
+function smartChips(){
+  const out=[],t=todayKey(),h=new Date().getHours(),od=overdueTasks();
+  if(od.length)out.push(LT('Перенеси невыполненное на сегодня','Move unfinished to today','Орындалмағанды бүгінге көшір')+' ('+od.length+')');
+  if(dayItems(t).some(x=>!x.done&&!x.t.brk))out.push(LT('Что дальше?','What is next?','Келесі не?'));
+  out.push(h>=18?LT('Что у меня завтра?','What do I have tomorrow?','Ертең менде не бар?'):LT('Что у меня сегодня?','What do I have today?','Бүгін менде не бар?'));
+  out.push(LT('Сколько у меня свободного времени?','How much free time do I have?','Менде қанша бос уақыт бар?'));
+  out.push(h>=18?LT('Спланируй завтра','Plan tomorrow','Ертеңге жоспар құр'):LT('Помоги спланировать день','Help me plan my day','Күнімді жоспарлауға көмектес'));
+  out.push(LT('Добавь тренировку завтра в 18:00 1ч','Add workout tomorrow at 18:00 1h','Ертең 18:00-де жаттығу қос 1сағ'));
+  return out;
+}
 let chatMsgs=(Array.isArray(S.chat)?S.chat:[]).filter(m=>m&&(m.r==='u'||m.r==='a')&&typeof m.t==='string').slice(-40);
 S.chat=chatMsgs;
-let chatBusy=false,chatCard=null,chatAwait=null;
+let chatBusy=false,chatCard=null,chatAwait=null,chatLive='',chatStatus='',chatAbort=null,liveRaf=0;
+const stateSig=()=>JSON.stringify([S.tasks,S.goals]);
+function liveHTML(){
+  const txt=chatLive.trim();
+  return (txt?fmtMsg(txt):'')+(chatStatus?`<div class="chat-st">${esc(chatStatus)}</div>`:'')+(!txt&&!chatStatus?'<span class="typing"><i></i><i></i><i></i></span>':'');
+}
+function liveUpd(){
+  if(liveRaf)return;
+  liveRaf=requestAnimationFrame(()=>{liveRaf=0;const el=$('#chat-live');if(!el){renderChat();return}
+    const log=$('#chat-log'),near=log.scrollHeight-log.scrollTop-log.clientHeight<90;el.innerHTML=liveHTML();if(near)log.scrollTop=log.scrollHeight});
+}
+function toolLabel(n){
+  return ({list_tasks:LT('Смотрю расписание…','Checking the schedule…','Кестені қарап жатырмын…'),add_task:LT('Добавляю задачу…','Adding a task…','Тапсырма қосып жатырмын…'),
+    update_task:LT('Изменяю задачу…','Updating a task…','Тапсырманы өзгертіп жатырмын…'),delete_task:LT('Удаляю задачу…','Deleting a task…','Тапсырманы жойып жатырмын…'),
+    set_done:LT('Отмечаю выполненное…','Marking as done…','Орындалғанын белгілеп жатырмын…'),move_task:LT('Переношу…','Moving…','Көшіріп жатырмын…'),
+    add_goal:LT('Добавляю цель…','Adding a goal…','Мақсат қосып жатырмын…'),plan_day:LT('Составляю план…','Building a plan…','Жоспар құрып жатырмын…'),
+    find_free_time:LT('Ищу свободное время…','Looking for free time…','Бос уақыт іздеп жатырмын…')})[n]||'…';
+}
 const GROQ_MODELS=[['llama-3.3-70b-versatile','Llama 3.3 70B'],['openai/gpt-oss-120b','GPT-OSS 120B'],['llama-3.1-8b-instant','Llama 3.1 8B']];
 const prov=()=>S.provider==='groq'?'groq':'anthropic';
 const curKey=()=>prov()==='groq'?S.groqKey:S.apiKey;
@@ -2192,19 +2224,21 @@ function fmtMsg(t){
 function planCardHTML(p,i){
   const tasks=p.out.filter(x=>x.type==='task');
   const sum=`<div class="ai-sum"><span>${L('✅ Дел в плане: {0}',new Set(tasks.map(x=>x.c.row.id)).size)}</span><span>${L('⏱ Работа: {0}',fmtDur(p.work))}</span>${p.nBreaks?`<span>${L('☕ Перерывы: {0}',p.nBreaks)}</span>`:''}</div>`;
-  return `<div class="chat-card">${sum}${warnHTML(p)}<ul class="ai-tl">${planLis(p)||'<li class="ai-it"><div class="b">'+L('В выбранном окне нет свободного времени.')+'</div></li>'}</ul>${p.applied?`<div class="chat-ok">${LT('✓ Применено','✓ Applied','✓ Қолданылды')}</div>`:`<button type="button" class="btn primary" data-chat="apply" data-i="${i}">${L('Применить план')}</button>`}</div>`;
+  const alts=!p.applied&&p.alts&&p.alts.length?`<div class="ai-tips ai-alts"><div>${L('<b>Альтернативы:</b>')}</div>${p.alts.map(a=>
+    a.k==='extend'?`<button type="button" class="btn" data-chat="alt" data-i="${i}" data-k="extend" data-v="${a.end}">${esc(L('Продлить день до {0} (+{1}) — всё поместится',a.end,fmtDur(a.extra)))}</button>`
+    :a.k==='preset'?`<button type="button" class="btn" data-chat="alt" data-i="${i}" data-k="preset" data-v="${a.key}">${esc(L('Режим перерывов «{0}» — всё поместится',PRESETS[a.key].n))}</button>`:'').join('')}</div>`:'';
+  return `<div class="chat-card">${sum}${warnHTML(p)}${alts}<ul class="ai-tl">${planLis(p)||'<li class="ai-it"><div class="b">'+L('В выбранном окне нет свободного времени.')+'</div></li>'}</ul>${p.applied?`<div class="chat-ok">${LT('✓ Применено','✓ Applied','✓ Қолданылды')}</div>`:`<button type="button" class="btn primary" data-chat="apply" data-i="${i}">${L('Применить план')}</button>`}</div>`;
 }
 function renderChat(){
   const log=$('#chat-log');if(!log)return;
-  const welcome=chatMsgs.length?'':`<div class="cmsg a"><div class="cb2">${fmtMsg(LT('Привет! Я помощник MyDay. Могу показать расписание, добавить или перенести дело, отметить выполненное и составить план дня.\nПопробуйте: «Составь план на завтра: математика 1ч !, спорт 45м, доклад 2ч до 20:00».',
-    'Hi! I am the MyDay assistant. I can show your schedule, add or move tasks, mark things done and build a plan for your day.\nTry: “Plan tomorrow: math 1h !, sport 45m, report 2h by 20:00”.',
-    'Сәлем! Мен MyDay көмекшісімін. Кестені көрсете аламын, істерді қосып немесе көшіре аламын, орындалғанын белгілеймін және күн жоспарын құрамын.\nМынаны көріңіз: «Ертеңге жоспар құр: математика 1сағ !, спорт 45мин, баяндама 2сағ 20:00-ге дейін».'))}</div></div>`;
-  log.innerHTML=welcome+chatMsgs.map((m,i)=>`<div class="cmsg ${m.r}"><div class="cb2 ${m.plan?'wide':''}">${fmtMsg(m.t)}${m.plan?planCardHTML(m.plan,i):''}</div></div>`).join('')+(chatBusy?'<div class="cmsg a"><div class="cb2 typing"><i></i><i></i><i></i></div></div>':'');
+  const welcome=chatMsgs.length?'':`<div class="cmsg a"><div class="cb2">${fmtMsg(LT('Привет! Я помощник MyDay. Могу показать расписание, найти свободное время, добавить или перенести дело, отметить выполненное и составить план дня.\nПопробуйте: «Составь план на завтра: математика 1ч !, спорт 45м, доклад 2ч до 20:00». Можно говорить голосом — 🎤.',
+    'Hi! I am the MyDay assistant. I can show your schedule, find free time, add or move tasks, mark things done and build a plan for your day.\nTry: “Plan tomorrow: math 1h !, sport 45m, report 2h by 20:00”. You can also speak — 🎤.',
+    'Сәлем! Мен MyDay көмекшісімін. Кестені көрсетемін, бос уақыт табамын, істерді қосып немесе көшіремін, орындалғанын белгілеймін және күн жоспарын құрамын.\nМынаны көріңіз: «Ертеңге жоспар құр: математика 1сағ !, спорт 45мин, баяндама 2сағ 20:00-ге дейін». Дауыспен де айтуға болады — 🎤.'))}</div></div>`;
+  const sig=chatMsgs.some(m=>m.undo)?stateSig():null;
+  const undoBtn=(m,i)=>m.undo&&m.undo.post===sig?`<button type="button" class="chat-undo" data-chat="undo" data-i="${i}">↶ ${LT('Отменить изменения','Undo changes','Өзгерістерді болдырмау')}</button>`:'';
+  log.innerHTML=welcome+chatMsgs.map((m,i)=>`<div class="cmsg ${m.r}"><div class="cb2 ${m.plan?'wide':''}">${fmtMsg(m.t)}${m.plan?planCardHTML(m.plan,i):''}${undoBtn(m,i)}</div></div>`).join('')+(chatBusy?`<div class="cmsg a"><div class="cb2" id="chat-live">${liveHTML()}</div></div>`:'');
   log.scrollTop=log.scrollHeight;
-  $('#chat-chips').innerHTML=CHIPS.map(c=>{
-    const lab=LT(c[0],c[1],c[2]),q=(LANG==='kk'&&!hasKey())?c[0]:lab;
-    return `<button type="button" class="fchip" data-chat="chip" data-q="${esc(q)}" ${chatBusy?'disabled':''}>${esc(lab)}</button>`;
-  }).join('');
+  $('#chat-chips').innerHTML=smartChips().map(q=>`<button type="button" class="fchip" data-chat="chip" data-q="${esc(q)}" ${chatBusy?'disabled':''}>${esc(q)}</button>`).join('');
 }
 function setChatUI(){
   const m=curModel(),g=prov()==='groq';
@@ -2213,7 +2247,9 @@ function setChatUI(){
   $('#chat-key-l').textContent=g?LT('Ключ Groq API','Groq API key','Groq API кілті'):L('Ключ Anthropic API');
   $('#chat-key').placeholder=g?'gsk_…':'sk-ant-…';
   $('#chat-model').innerHTML=curModels().map(x=>`<option value="${x[0]}" ${x[0]===m[0]?'selected':''}>${x[1]}</option>`).join('');
-  $('#chat-send').disabled=chatBusy;
+  const sb=$('#chat-send'),stop=chatBusy&&!!chatAbort;
+  sb.disabled=chatBusy&&!stop;sb.textContent=stop?'■':'➤';
+  sb.setAttribute('aria-label',stop?LT('Остановить','Stop','Тоқтату'):L('Отправить'));sb.title=stop?LT('Остановить','Stop','Тоқтату'):'';
 }
 function refreshChat(){setChatUI();renderChat()}
 function openChat(){
@@ -2230,6 +2266,39 @@ function chatApply(i){
   save();filter='all';cur=p.date;view='day';render();renderChat();
   toast(L('План готов: {0} {1}',n,plu(n,'deal')),{action:L('Отменить'),onAction:()=>{S.tasks=JSON.parse(snap);p.applied=false;save();render();renderChat()}});
 }
+
+/* план для чата: запоминаем параметры, чтобы предложить и пересчитать альтернативы */
+function mkChatPlan(o){
+  const p=buildPlan(o);
+  p.addBreaks=!(S.ai&&S.ai.brk===false);p.next=null;p.opts=o;
+  p.alts=p.missing.length?buildAlts(o,p).filter(a=>a.k!=='tomorrow'):[];
+  return p;
+}
+function chatAlt(i,k,v){
+  const m=chatMsgs[i],p=m&&m.plan;if(!p||p.applied||!p.opts)return;
+  const o=Object.assign({},p.opts);
+  if(k==='extend')o.e=toMin(v);else if(k==='preset'&&PRESETS[v]){o.P=PRESETS[v];o.pkey=v}else return;
+  m.plan=mkChatPlan(o);
+  if(!m.plan.missing.length){m.t=m.t.split('\n')[0]+'\n✓ '+(k==='extend'?LT('День продлён до {0}.','Day extended to {0}.','Күн {0} дейін ұзартылды.',v):LT('Режим перерывов: {0}.','Break mode: {0}.','Үзіліс режимі: {0}.',PRESETS[v].n));save()}
+  renderChat();
+}
+function chatUndo(i){
+  const m=chatMsgs[i];if(!m||!m.undo)return;
+  if(stateSig()!==m.undo.post){m.undo=null;renderChat();toast(LT('После этого план уже менялся — отменить нельзя','The plan has changed since then — cannot undo','Содан бері жоспар өзгерді — болдырмау мүмкін емес'));return}
+  const o=JSON.parse(m.undo.pre);S.tasks=o[0];S.goals=o[1];m.undo=null;
+  save();render();renderChat();toast(LT('Изменения ИИ отменены','AI changes undone','ЖИ өзгерістері болдырылмады'));
+}
+/* свободные промежутки дня в окне [s0,e0) */
+function freeSlots(date,s0,e0,minLen){
+  minLen=minLen||15;
+  const iv=dayItems(date).map(x=>[toMin(x.t.time),toMin(x.t.time)+(x.t.dur||0)]).filter(b=>b[1]>s0&&b[0]<e0).sort((a,b)=>a[0]-b[0]);
+  const out=[];let t=s0;
+  iv.forEach(b=>{if(b[0]>t)out.push([t,Math.min(b[0],e0)]);t=Math.max(t,b[1])});
+  if(t<e0)out.push([t,e0]);
+  return out.filter(x=>x[1]-x[0]>=minLen);
+}
+const dayStart=d=>{const n=new Date();return d===todayKey()?Math.max(c5(n.getHours()*60+n.getMinutes()),480):480};
+const dayEnd=()=>toMin((S.ai&&S.ai.end)||'22:00');
 
 /* ---- общие помощники ---- */
 function freeSlot(date,dur){
@@ -2249,7 +2318,16 @@ function originRowsFor(date){
 }
 
 /* ---- встроенный помощник (без ключа) ---- */
-const WDAYS=[['воскресень[а-яё]*|вс|sunday|sun',0],['понедельн[а-яё]*|пн|monday|mon',1],['вторник[а-яё]*|вт|tuesday|tue',2],['сред[а-яё]*|ср|wednesday|wed',3],['четверг[а-яё]*|чт|thursday|thu',4],['пятниц[а-яё]*|пт|friday|fri',5],['суббот[а-яё]*|сб|saturday|sat',6]];
+const KKL='[а-яәіңғүұқөһ]*';
+const WDAYS=[['воскресень[а-яё]*|вс|sunday|sun|жексенбі'+KKL,0],['понедельн[а-яё]*|пн|monday|mon|дүйсенбі'+KKL,1],['вторник[а-яё]*|вт|tuesday|tue|сейсенбі'+KKL,2],['сред[а-яё]*|ср|wednesday|wed|сәрсенбі'+KKL,3],['четверг[а-яё]*|чт|thursday|thu|бейсенбі'+KKL,4],['пятниц[а-яё]*|пт|friday|fri|жұма'+KKL,5],['суббот[а-яё]*|сб|saturday|sat|сенбі'+KKL,6]];
+/* казахские глаголы стоят в конце фразы — ищем их как отдельные слова */
+const KKB='(?=[\\s,.!?:;]|$)';
+const KK={
+  add:new RegExp('(?:^|\\s)(?:қосып қой|қосыңыз|қос)'+KKB,'i'),
+  del:new RegExp('(?:^|\\s)(?:алып таста|жойыңыз|жой|өшір)'+KKB,'i'),
+  done:new RegExp('(?:^|\\s)(?:орындадым|орындалды|бітірдім|жасадым|аяқтадым|белгіле)'+KKB,'i'),
+  move:new RegExp('(?:^|\\s)(?:көшіріңіз|көшір|ауыстыр|жылжыт)'+KKB,'i')
+};
 const MSTEMS=['янв','фев','мар','апр','мая','июн','июл','авг','сен','окт','ноя','дек'];
 function mkDate(d,m){
   if(!(d>=1&&d<=31&&m>=1&&m<=12))return null;
@@ -2263,7 +2341,7 @@ function parseDay(str){
   const iso=/(\d{4})-(\d{2})-(\d{2})/.exec(s);
   if(iso){date=iso[0];s=s.replace(iso[0],' ')}
   if(!date){
-    const rel=[['послезавтра|day after tomorrow',2],['завтра|tomorrow|ертең',1],['сегодня|today|бүгін',0],['вчера|yesterday|кеше',-1]];
+    const rel=[['послезавтра|day after tomorrow|бүрсігүні|арғы күні',2],['завтра|tomorrow|ертеңге|ертеңгі|ертең',1],['сегодня|today|бүгінге|бүгінгі|бүгін',0],['вчера|yesterday|кешегі|кеше',-1]];
     for(const [w,n] of rel){const re=new RegExp('(?:^|\\s)(?:на\\s+|for\\s+)?(?:'+w+')'+E,'i');if(re.test(s)){date=addDays(t,n);s=s.replace(re,' ');break}}
   }
   if(!date){
@@ -2291,12 +2369,12 @@ function dayText(d){
   return '**'+dayLabel(d)+'** — '+L('Выполнено {0} из {1}',s.dn,s.n)+'\n'+it.map(x=>`- ${x.t.time}–${fromMin(toMin(x.t.time)+(x.t.dur||0))} ${x.done?'✅ ':''}${dsp(x.t,'title')}`).join('\n');
 }
 function helpText(){
-  return LT('Я умею:\n- **показать день**: «что у меня завтра?»\n- **добавить**: «добавь математика завтра в 16:00 1ч»\n- **спланировать**: «составь план на сегодня: доклад 2ч !, спорт 45м»\n- **отметить**: «выполнил математику»\n- **перенести**: «перенеси доклад на пятницу»\n- **удалить**: «удали тренировку»\nЧтобы говорить свободно, подключите Claude в ⚙️ (нужен API-ключ).',
-    'I can:\n- **show a day**: “what do I have tomorrow?”\n- **add**: “add math tomorrow at 16:00 1h”\n- **plan**: “plan today: report 2h !, sport 45m”\n- **mark done**: “done math”\n- **move**: “move report to friday”\n- **delete**: “delete workout”\nTo talk freely, connect Claude in ⚙️ (an API key is needed).',
-    'Мен мыналарды істей аламын:\n- **күнді көрсету**: «ертең менде не бар?»\n- **қосу**: «ертең 16:00-де математика қос 1сағ»\n- **жоспарлау**: «бүгінге жоспар құр: баяндама 2сағ !, спорт 45мин»\n- **белгілеу**: «математиканы орындадым»\n- **көшіру**: «баяндаманы жұмаға көшір»\n- **жою**: «жаттығуды жой»\nЕркін сөйлесу үшін ⚙️ арқылы Claude қосыңыз (API-кілт керек).');
+  return LT('Я умею:\n- **показать день**: «что у меня завтра?», «что дальше?»\n- **свободное время**: «сколько у меня свободного времени завтра?»\n- **добавить**: «добавь математика завтра в 16:00 1ч»\n- **спланировать**: «составь план на сегодня: доклад 2ч !, спорт 45м»\n- **отметить**: «выполнил математику»\n- **перенести**: «перенеси доклад на пятницу», «перенеси невыполненное на сегодня»\n- **удалить**: «удали тренировку»\nЧтобы говорить свободно, подключите Claude или Groq в ⚙️ (нужен API-ключ).',
+    'I can:\n- **show a day**: “what do I have tomorrow?”, “what is next?”\n- **free time**: “how much free time do I have tomorrow?”\n- **add**: “add math tomorrow at 16:00 1h”\n- **plan**: “plan today: report 2h !, sport 45m”\n- **mark done**: “done math”\n- **move**: “move report to friday”, “move unfinished to today”\n- **delete**: “delete workout”\nTo talk freely, connect Claude or Groq in ⚙️ (an API key is needed).',
+    'Мен мыналарды істей аламын:\n- **күнді көрсету**: «ертең менде не бар?», «келесі не?»\n- **бос уақыт**: «ертең менде қанша бос уақыт бар?»\n- **қосу**: «ертең 16:00-де математика қос 1сағ»\n- **жоспарлау**: «бүгінге жоспар құр: баяндама 2сағ !, спорт 45мин»\n- **белгілеу**: «математиканы орындадым»\n- **көшіру**: «баяндаманы жұмаға көшір», «орындалмағанды бүгінге көшір»\n- **жою**: «жаттығуды жой»\nЕркін сөйлесу үшін ⚙️ арқылы Claude немесе Groq қосыңыз (API-кілт керек).');
 }
 function chatFind(q,date){
-  const toks=q.toLowerCase().replace(/[«».,!?"']/g,' ').split(/\s+/).filter(w=>w.length>=3&&!/^(задачу|задача|дело|пункт|мне|the|task|my|как|выполненную)$/.test(w));
+  const toks=q.toLowerCase().replace(/[«».,!?"']/g,' ').split(/\s+/).filter(w=>w.length>=3&&!/^(задачу|задача|дело|пункт|мне|the|task|my|как|выполненную|тапсырманы|тапсырма|істі|менің)$/.test(w));
   if(!toks.length)return null;
   const t=todayKey(),days=date?[date]:[t].concat(Array.from({length:21},(_,i)=>addDays(t,i+1)),Array.from({length:7},(_,i)=>addDays(t,-(i+1))));
   for(const d of days){
@@ -2311,10 +2389,14 @@ function chatPlan(str){
   rest=rest.replace(/\s(?:с|from)\s*(\d{1,2})(?:[:.](\d{2}))?\s*(?:до|по|to|until|-)\s*(\d{1,2})(?:[:.](\d{2}))?(?=[\s,;.:]|$)/i,(m,h1,m1,h2,m2)=>{
     if(+h1<=23&&+h2<=24){win=[+h1*60+ +(m1||0),Math.min(1439,+h2*60+ +(m2||0))]}return ' ';
   });
+  if(!win)rest=rest.replace(/\s(\d{1,2})(?:[:.](\d{2}))?\s*-?(?:дан|ден|тан|тен|нан|нен)\s+(\d{1,2})(?:[:.](\d{2}))?\s*-?(?:ге|ға|ке|қа)?\s+дейін(?=[\s,;.:]|$)/i,(m,h1,m1,h2,m2)=>{
+    if(+h1<=23&&+h2<=24){win=[+h1*60+ +(m1||0),Math.min(1439,+h2*60+ +(m2||0))]}return ' ';
+  });
+  rest=rest.replace(/(?:^|\s)(?:күнімді\s+)?(?:жоспар(?:ды)?\s+құр(?:шы|ыңыз)?|жоспарла[а-яәіңғүұқөһ]*)(?:\s+көмектес[а-яәіңғүұқөһ]*)?\s*[:\-–,]?/i,' ');
   rest=rest.replace(/^\s*(?:пожалуйста\s*)?(?:помоги\s+(?:мне\s+)?)?(?:составь|составить|спланируй|спланировать|распланируй|построй|сделай|help me plan|make|build|schedule|plan)\s*(?:мне\s+)?(?:my\s+|a\s+|the\s+)?(?:план|расписание|день|day|schedule|plan)?\s*(?:на\s+день)?\s*[:\-–,]?\s*/i,' ');
   const ctx=chatAwait||{};
   date=date||ctx.date||null;win=win||ctx.win||null;
-  const rows=rest.split(/\n|;|,/).map(parseLine).filter(Boolean).map(p=>Object.assign({id:uid(),origin:null,from:''},p));
+  const rows=rest.split(/\n|;|,(?!\d)/).map(parseLine).filter(p=>p&&/\p{L}/u.test(p.title)).map(p=>Object.assign({id:uid(),origin:null,from:''},p));
   if(!rows.length){
     chatAwait={date,win};
     return {t:LT('Напишите дела списком — по одному в строке или через запятую. Например: «Математика 1ч !, спорт 45м, доклад 2ч до 20:00». Можно указать окно: «с 9 до 18».','Write your tasks as a list — one per line or separated by commas. For example: “Math 1h !, sport 45m, report 2h by 20:00”. You can set a window: “from 9 to 18”.','Істерді тізіммен жазыңыз — әр жолға біреуден немесе үтірмен. Мысалы: «Математика 1сағ !, спорт 45мин, баяндама 2сағ 20:00-ге дейін». Уақыт аралығын көрсетуге болады: «9-дан 18-ге дейін».')};
@@ -2326,10 +2408,9 @@ function chatPlan(str){
   if(!date&&!win&&e-s<30){d=addDays(t,1);s=480}
   if(e-s<30)return {t:L('Окно для планирования слишком короткое — сдвиньте «Свободен с» или «до».')};
   const pk=S.ai&&PRESETS[S.ai.preset]?S.ai.preset:'std';
-  const p=buildPlan({date:d,s,e,P:PRESETS[pk],pkey:pk,rows,back:!(S.ai&&S.ai.back===false)});
-  p.addBreaks=!(S.ai&&S.ai.brk===false);p.alts=[];p.next=null;
+  const p=mkChatPlan({date:d,s,e,P:PRESETS[pk],pkey:pk,rows,back:!(S.ai&&S.ai.back===false)});
   let txt=LT('Составил план на {0}. Проверьте и нажмите «Применить план».','Here is the plan for {0}. Check it and press “Apply plan”.','{0} үшін жоспар құрдым. Тексеріп, «Жоспарды қолдану» түймесін басыңыз.',dayLabel(d).toLowerCase());
-  if(p.missing.length)txt+='\n'+LT('Не всё поместилось — расширьте окно, например «с 9 до 23».','Not everything fit — widen the window, e.g. “from 9 to 23”.','Бәрі сыймады — уақытты кеңейтіңіз, мысалы «9-дан 23-ке дейін».');
+  if(p.missing.length)txt+='\n'+(p.alts.length?LT('Не всё поместилось — выберите вариант ниже.','Not everything fit — pick an option below.','Бәрі сыймады — төмендегі нұсқаны таңдаңыз.'):LT('Не всё поместилось — расширьте окно, например «с 9 до 23».','Not everything fit — widen the window, e.g. “from 9 to 23”.','Бәрі сыймады — уақытты кеңейтіңіз, мысалы «9-дан 23-ке дейін».'));
   return {t:txt,plan:p};
 }
 function chatAdd(str){
@@ -2338,7 +2419,10 @@ function chatAdd(str){
   [[/\s(?:каждый день|ежедневно|every day|daily)(?=[\s,.!;]|$)/i,'daily'],[/\s(?:по будням|every weekday|on weekdays)(?=[\s,.!;]|$)/i,'weekdays'],[/\s(?:каждую неделю|еженедельно|every week|weekly)(?=[\s,.!;]|$)/i,'weekly']]
     .forEach(([re,v])=>{if(re.test(rest)){repeat=v;rest=rest.replace(re,' ')}});
   rest=rest.replace(/^\s*(?:добавь|добавить|запиши|создай|поставь|запланируй|add|create|schedule)\s*(?:мне\s+)?(?:задачу|дело|задание|напоминание|task|a task|event)?\s*[:\-–,]?\s*/i,' ');
+  const kk=KK.add.test(rest);
+  if(kk)rest=rest.replace(KK.add,' ').replace(/(?:^|\s)(?:күн сайын)(?=\s|$)/i,()=>{repeat='daily';return ' '});
   const p=parseLine(rest);
+  if(p&&kk)p.title=p.title.replace(/([а-яәіңғүұқөһ]{4,})(ны|ні|ды|ді|ты|ті)$/i,'$1'); // «математиканы қос» → «Математика»
   if(!p)return {t:LT('Не понял, что именно добавить.','I did not get what to add.','Нені қосу керек екенін түсінбедім.')};
   const d=date||todayKey(),s=p.at?toMin(p.at):freeSlot(d,p.dur),time=fromMin(s);
   const clash=overlapWith(d,s,s+p.dur);
@@ -2348,7 +2432,7 @@ function chatAdd(str){
 }
 function chatDel(str){
   let {date,rest}=parseDay(str),all=false;
-  rest=rest.replace(/^(?:удали(?:ть)?|убери|убрать|отмени(?:ть)?|delete|remove|cancel)\s*/i,'').replace(/(?:^|\s)(?:всю серию|серию|все повторы|series|all)(?=\s|$)/i,()=>{all=true;return ' '}).trim();
+  rest=rest.replace(/^(?:удали(?:ть)?|убери|убрать|отмени(?:ть)?|delete|remove|cancel)\s*/i,'').replace(KK.del,' ').replace(/(?:^|\s)(?:всю серию|серию|все повторы|series|all|бүкіл қатар\S*|қатар\S*)(?=\s|$)/i,()=>{all=true;return ' '}).trim();
   const hit=chatFind(rest,date);
   if(!hit)return {t:LT('Не нашёл такую задачу: «{0}».','I could not find that task: “{0}”.','Мұндай тапсырма табылмады: «{0}».',rest)};
   const t=hit.t,title=dsp(t,'title');
@@ -2361,7 +2445,7 @@ function chatDel(str){
 }
 function chatDone(str){
   let {date,rest}=parseDay(str);
-  rest=rest.replace(/^(?:я\s+)?(?:выполни(?:ла|л)?|сдела(?:ла|л|но)|готово|отметь|заверши(?:ла|л)|закончи(?:ла|л)|done|finished|mark|complete(?:d)?)(?:\s+(?:как выполненн\S+|задачу|дело|task|as done))?\s*/i,'').trim();
+  rest=rest.replace(/^(?:я\s+)?(?:выполни(?:ла|л)?|сдела(?:ла|л|но)|готово|отметь|заверши(?:ла|л)|закончи(?:ла|л)|done|finished|mark|complete(?:d)?)(?:\s+(?:как выполненн\S+|задачу|дело|task|as done))?\s*/i,'').replace(KK.done,' ').trim();
   const hit=chatFind(rest,date);
   if(!hit)return {t:LT('Не нашёл такую задачу: «{0}».','I could not find that task: “{0}”.','Мұндай тапсырма табылмады: «{0}».',rest)};
   setDone(hit.t,hit.d,true);render();
@@ -2369,10 +2453,10 @@ function chatDone(str){
 }
 function chatMove(str){
   let {date,rest}=parseDay(str),time=null;
-  rest=normAt(' '+rest+' ').replace(/\s(?:в|на|at|to)?\s*(\d{1,2})[:.](\d{2})(?=[\s,.!;]|$)/i,(m,h,mi)=>{
+  rest=normAt(' '+rest+' ').replace(/\s(?:в|на|at|to)?\s*(\d{1,2})[:.](\d{2})\s*(?:-?(?:ге|ға|ке|қа|де|да|те|та))?(?=[\s,.!;]|$)/i,(m,h,mi)=>{
     if(+h<=23&&+mi<=59){time=fromMin(+h*60+ +mi);return ' '}return m;
   });
-  rest=rest.replace(/^\s*(?:перенеси(?:ть)?|передвинь|сдвинь|move|reschedule)\s*/i,' ').replace(/\s+(?:на|to|for)\s*$/i,'').trim();
+  rest=rest.replace(/^\s*(?:перенеси(?:ть)?|передвинь|сдвинь|move|reschedule)\s*/i,' ').replace(KK.move,' ').replace(/\s+(?:на|to|for)\s*$/i,'').trim();
   const hit=chatFind(rest);
   if(!hit)return {t:LT('Не нашёл такую задачу: «{0}».','I could not find that task: “{0}”.','Мұндай тапсырма табылмады: «{0}».',rest)};
   const t=hit.t,title=dsp(t,'title');
@@ -2385,19 +2469,59 @@ function chatMove(str){
 }
 function chatList(str){
   const {date}=parseDay(str),d=date||todayKey();
-  if(/недел|week/i.test(str))return {t:weekDays(d).map(dayText).join('\n\n')};
+  if(/недел|week|апта/i.test(str))return {t:weekDays(d).map(dayText).join('\n\n')};
   return {t:dayText(d)};
 }
+/* что идёт сейчас и что дальше */
+function chatNext(){
+  const t=todayKey(),n=new Date(),now=n.getHours()*60+n.getMinutes();
+  const it=dayItems(t).filter(x=>!x.t.brk&&!x.done);
+  const live=it.find(x=>toMin(x.t.time)<=now&&now<toMin(x.t.time)+(x.t.dur||0));
+  const nx=it.find(x=>toMin(x.t.time)>now);
+  const lines=[];
+  if(live)lines.push(LT('Сейчас: **{0}** — до {1}.','Now: **{0}** — until {1}.','Қазір: **{0}** — {1} дейін.',dsp(live.t,'title'),fromMin(toMin(live.t.time)+(live.t.dur||0))));
+  if(nx){const m=toMin(nx.t.time)-now;lines.push(LT('Дальше: **{0}** в {1} (через {2}).','Next: **{0}** at {1} (in {2}).','Келесі: **{0}** {1}-де ({2} кейін).',dsp(nx.t,'title'),nx.t.time,fmtDur(m)))}
+  if(!lines.length){
+    const left=it.length;
+    lines.push(left?LT('На сегодня по времени больше ничего нет, но не отмечено дел: {0}.','Nothing else scheduled today, but {0} task(s) are not marked done.','Бүгін уақыт бойынша басқа ештеңе жоқ, бірақ белгіленбеген істер: {0}.',left)
+      :LT('На сегодня всё сделано 🎉','Everything is done for today 🎉','Бүгінге бәрі орындалды 🎉'));
+  }
+  return {t:lines.join('\n')};
+}
+/* свободное время на день */
+function chatFree(str){
+  const {date}=parseDay(str),d=date||todayKey(),s0=dayStart(d),e0=dayEnd();
+  if(e0-s0<15)return {t:LT('{0}: свободного окна до {1} уже не осталось.','{0}: no free window left until {1}.','{0}: {1} дейін бос уақыт қалмады.',dayLabel(d),fromMin(e0))};
+  const sl=freeSlots(d,s0,e0),tot=sl.reduce((a,x)=>a+x[1]-x[0],0);
+  if(!sl.length)return {t:LT('{0}: с {1} до {2} всё занято.','{0}: fully booked from {1} to {2}.','{0}: {1}–{2} аралығы толық бос емес.',dayLabel(d),fromMin(s0),fromMin(e0))};
+  return {t:LT('**{0}** — свободно {1}:','**{0}** — {1} free:','**{0}** — бос уақыт {1}:',dayLabel(d),fmtDur(tot))+'\n'+sl.map(x=>`- ${fromMin(x[0])}–${fromMin(x[1])} · ${fmtDur(x[1]-x[0])}`).join('\n')};
+}
+/* перенести все невыполненные дела прошлых дней */
+function chatOverdue(str){
+  const {date}=parseDay(str),target=date||todayKey(),list=overdueTasks().sort((a,b)=>(b.prio||2)-(a.prio||2)||a.date.localeCompare(b.date));
+  if(!list.length)return {t:LT('Невыполненных дел за последние 2 недели нет 🎉','No unfinished tasks in the last 2 weeks 🎉','Соңғы 2 аптада орындалмаған іс жоқ 🎉')};
+  const lines=list.map(t=>{
+    let s=toMin(t.time);
+    if(overlapWith(target,s,s+(t.dur||0),t.id))s=freeSlot(target,t.dur||30);
+    t.date=target;t.time=fromMin(s);
+    return `- ${t.time} ${dsp(t,'title')}`;
+  });
+  save();render();
+  return {t:LT('Перенёс на {0}: {1} {2}.','Moved to {0}: {1} {2}.','{0} күніне көшірдім: {1} {2}.',dayLabel(target).toLowerCase(),list.length,plu(list.length,'task'))+'\n'+lines.join('\n')};
+}
 function offlineReply(text){
-  const raw=text.trim().replace(/^(?:пожалуйста|please|слушай|ну|эй|hey)[,\s]+/i,''),s=raw.toLowerCase(),R=re=>re.test(s);
-  if(chatAwait&&!R(/^(?:добавь|удали|убери|выполни|перенеси|что |покажи|помощь|help)/))return chatPlan(raw);
-  if(R(/^(?:помощь|помоги(?:те)?\??$|что ты умеешь|что умеешь|help|\?)/))return {t:helpText()};
-  if(R(/(?:составь|составить|спланируй|спланировать|распланируй|построй|help me plan|make (?:a |my )?plan|build (?:a |my )?plan|schedule my|plan my|plan the)/))return chatPlan(raw);
-  if(R(/^(?:добавь|добавить|запиши|создай|поставь|запланируй|add|create|schedule)(?=[\s,:]|$)/))return chatAdd(raw);
-  if(R(/^(?:удали(?:ть)?|убери|убрать|отмени(?:ть)?|delete|remove|cancel)(?=[\s,:]|$)/))return chatDel(raw);
-  if(R(/^(?:я\s+)?(?:выполни(?:ла|л)?|сдела(?:ла|л|но)|готово|отметь|заверши(?:ла|л)|закончи(?:ла|л)|done|finished|mark|complete(?:d)?)(?=[\s,:]|$)/))return chatDone(raw);
-  if(R(/^(?:перенеси(?:ть)?|передвинь|сдвинь|move|reschedule)(?=[\s,:]|$)/))return chatMove(raw);
-  if(R(/(?:что|какие|покажи|показать|расписание|мой план|мои дела|план на|show|what|list|agenda|tasks)/))return chatList(raw);
+  const raw=text.trim().replace(/^(?:пожалуйста|please|слушай|ну|эй|hey|сәлем)[,\s]+/i,''),s=raw.toLowerCase(),R=re=>re.test(s);
+  if(chatAwait&&!R(/^(?:добавь|удали|убери|выполни|перенеси|что |покажи|помощь|help|сколько)/)&&!KK.add.test(s)&&!KK.del.test(s)&&!KK.move.test(s))return chatPlan(raw);
+  if(R(/^(?:помощь|помоги(?:те)?\??$|что ты умеешь|что умеешь|help|\?|көмек\??$|не істей аласың)/))return {t:helpText()};
+  if(R(/(?:невыполненн|просроч|хвост|unfinished|overdue|орындалмаған)/)&&!R(/^(?:удали|убери|delete|remove)/)&&!KK.del.test(s))return chatOverdue(raw);
+  if(R(/(?:составь|составить|спланируй|спланировать|распланируй|построй|help me plan|make (?:a |my )?plan|build (?:a |my )?plan|schedule my|plan my|plan the|^plan\b|жоспар\s+құр|жоспарла)/))return chatPlan(raw);
+  if(R(/^(?:добавь|добавить|запиши|создай|поставь|запланируй|add|create|schedule)(?=[\s,:]|$)/)||KK.add.test(s))return chatAdd(raw);
+  if(R(/^(?:удали(?:ть)?|убери|убрать|отмени(?:ть)?|delete|remove|cancel)(?=[\s,:]|$)/)||KK.del.test(s))return chatDel(raw);
+  if(R(/^(?:я\s+)?(?:выполни(?:ла|л)?|сдела(?:ла|л|но)|готово|отметь|заверши(?:ла|л)|закончи(?:ла|л)|done|finished|mark|complete(?:d)?)(?=[\s,:]|$)/)||KK.done.test(s))return chatDone(raw);
+  if(R(/^(?:перенеси(?:ть)?|передвинь|сдвинь|move|reschedule)(?=[\s,:]|$)/)||KK.move.test(s))return chatMove(raw);
+  if(R(/(?:что (?:дальше|сейчас|следующ)|что у меня сейчас|what(?:'s| is)? next|what now|қазір не|келесі)/))return chatNext();
+  if(R(/(?:свободн|free time|бос уақыт)/))return chatFree(raw);
+  if(R(/(?:что|какие|покажи|показать|расписание|мой план|мои дела|план на|show|what|list|agenda|tasks|не бар|көрсет|кесте)/))return chatList(raw);
   if(R(/\d+\s*(?:ч|час|мин|м|h|min)(?![а-яёa-z])/))return chatPlan(raw);
   return {t:LT('Не совсем понял.','I did not quite get that.','Толық түсінбедім.')+'\n'+helpText()};
 }
@@ -2412,22 +2536,40 @@ const TOOLS=[
  {name:'set_done',description:'Mark a task occurrence done or not done.',input_schema:{type:'object',properties:{id:{type:'string'},date:{type:'string'},done:{type:'boolean'}},required:['id','date']}},
  {name:'move_task',description:'Move one occurrence of a task from one date to another (optionally changing the time).',input_schema:{type:'object',properties:{id:{type:'string'},from:{type:'string'},to:{type:'string'},time:{type:'string'}},required:['id','from','to']}},
  {name:'add_goal',description:'Add a goal to the weekly goals of the week containing the date.',input_schema:{type:'object',properties:{text:{type:'string'},date:{type:'string'}},required:['text']}},
+ {name:'find_free_time',description:'Find free time slots on a day (gaps between existing tasks) inside a window.',input_schema:{type:'object',properties:{date:{type:'string',description:'YYYY-MM-DD'},from:{type:'string',description:'HH:MM, default: now for today, else 08:00'},to:{type:'string',description:'HH:MM, default: usual end of day'},min_minutes:{type:'integer',description:'only slots at least this long, default 15'}},required:['date']}},
  {name:'plan_day',description:'Build a proposed schedule for one day: fits the given tasks into free time by priority, deadlines, breaks and travel. Shows the user a preview card with an Apply button; nothing is saved until they press it.',input_schema:{type:'object',properties:{date:{type:'string'},from:{type:'string',description:'HH:MM start of free window'},to:{type:'string',description:'HH:MM end of free window'},break_mode:{type:'string',enum:['soft','std','dense']},include_existing:{type:'boolean',description:'also reschedule the existing unfinished one-off tasks of that day'},tasks:{type:'array',items:{type:'object',properties:{title:{type:'string'},duration_min:{type:'integer'},priority:{type:'integer',enum:[1,2,3]},deadline:{type:'string',description:'HH:MM, must finish before'},fixed_time:{type:'string',description:'HH:MM exact start (meeting)'},travel_min:{type:'integer',description:'one-way travel time'},category:{type:'string',enum:CAT_KEYS}},required:['title']}}},required:['date','tasks']}}
 ];
 function snapshot(){
   const t=todayKey(),lines=[];
   for(let i=0;i<8;i++){const d=addDays(t,i);dayItems(d).forEach(x=>{if(!x.t.brk&&lines.length<90)lines.push([x.t.id,d,x.t.time,x.t.dur,dsp(x.t,'title'),x.t.cat,x.done?'done':'',isRep(x.t)?x.t.repeat:''].join('|'))})}
   const g=(S.goals[weekStart(t)]||[]).map(x=>x.text+(x.done?' (done)':''));
-  return (lines.join('\n')||'(no tasks)')+(g.length?'\nWeek goals: '+g.join('; '):'');
+  const od=overdueTasks().slice(0,30).map(x=>[x.id,x.date,x.time,x.dur,dsp(x,'title'),x.cat].join('|'));
+  const td=stat(dayItems(t));
+  return (lines.join('\n')||'(no tasks)')+
+    '\nToday progress: '+td.dn+'/'+td.n+' done.'+
+    (od.length?'\nUnfinished one-off tasks from the past 14 days (overdue, id|date|time|minutes|title|category):\n'+od.join('\n'):'')+
+    (g.length?'\nWeek goals: '+g.join('; '):'');
 }
-function chatSystem(){
+/* статичная часть — кэшируется на стороне Anthropic (дешевле и быстрее) */
+const CHAT_RULES='You are the built-in planning assistant of MyDay, a day/week planner web app. Reply in the language the user writes in (Russian, English or Kazakh). Be concise, warm and practical — like a good personal assistant, not a lecturer.\n'+
+ 'You manage the user\'s tasks with tools: list/add/update/delete/move tasks, mark done, add weekly goals, find free time, and propose a day schedule with plan_day.\n'+
+ 'Rules:\n'+
+ '- Resolve relative dates ("tomorrow", "on Friday", "ертең") yourself into YYYY-MM-DD using the current date given below. Weeks start on Monday.\n'+
+ '- Before adding a task without an exact time, or when the user asks when they could fit something, call find_free_time and pick a sensible slot. Warn if a new task overlaps another one.\n'+
+ '- For "plan my day"/"organise my day" requests use plan_day. Set include_existing=true when the user wants to rearrange the tasks already in that day. plan_day only shows a preview card with an Apply button — never claim the plan is applied.\n'+
+ '- If tasks for planning have no durations, assume realistic ones (homework 45–60, workout 60, cleaning 30) and say so in one short line. Durations are minutes, multiples of 5.\n'+
+ '- When the user mentions unfinished or overdue tasks, use the overdue list from the snapshot and move_task them (from = their old date).\n'+
+ '- Several independent changes may be done with several tool calls in one turn. Ask before deleting more than 3 tasks at once.\n'+
+ '- If something important is ambiguous, ask ONE short question instead of guessing.\n'+
+ '- Categories: study, work, sport, rest, home, other. Priority 3=high, 2=normal, 1=low.\n'+
+ '- After using tools confirm briefly what changed (titles, day, time). The user has an Undo button for your changes, so do not ask for confirmation of simple edits.\n'+
+ '- Never show task ids. Light markdown only (**bold**, "- " lists). No tables, no headings.';
+function chatDynamic(){
   const n=new Date(),t=todayKey();
-  return 'You are the built-in planning assistant of MyDay, a day/week planner web app. Reply in the language the user writes in (Russian, English or Kazakh). Be concise and friendly.\n'+
-   'Now: '+t+' ('+LD.en.WD[n.getDay()]+'), local time '+pad(n.getHours())+':'+pad(n.getMinutes())+'. Weeks start on Monday. UI language: '+LANG+'.\n'+
-   'You manage the user\'s tasks with tools: add/update/delete/move tasks, mark done, add weekly goals, and propose a day schedule with plan_day (the user must press Apply — never claim a plan is applied until they do).\n'+
-   'Resolve relative dates yourself into YYYY-MM-DD. If something important is missing (e.g. durations for planning) make a sensible assumption and say so, or ask one short question. Durations in minutes, multiples of 5. Categories: study, work, sport, rest, home, other. Priority 3=high, 2=normal, 1=low. After using tools confirm briefly what you did. Never show task ids to the user. Light markdown only (**bold**, "- " lists).\n'+
+  return 'Now: '+t+' ('+LD.en.WD[n.getDay()]+'), local time '+pad(n.getHours())+':'+pad(n.getMinutes())+'. UI language: '+LANG+'. Day open in the app: '+cur+'. Usual end of the day: '+((S.ai&&S.ai.end)||'22:00')+'.\n'+
    'Calendar snapshot for the next 8 days (id|date|time|minutes|title|category|done|repeat):\n'+snapshot();
 }
+function chatSystem(){return CHAT_RULES+'\n\n'+chatDynamic()}
 function runTool(name,a){
   try{
     const D=v=>/^\d{4}-\d{2}-\d{2}$/.test(v||'')?v:null,T=v=>/^\d{1,2}:\d{2}$/.test(v||'')?fromMin(Math.min(1435,toMin(v))):null;
@@ -2478,6 +2620,11 @@ function runTool(name,a){
         const text=String(a.text||'').trim().slice(0,120);if(!text)return JSON.stringify({error:'text required'});
         const w=weekStart(D(a.date)||today);(S.goals[w]=S.goals[w]||[]).push({id:uid(),text,done:false});save();render();return JSON.stringify({ok:true});
       }
+      case 'find_free_time':{
+        const date=D(a.date)||today,s=T(a.from)?toMin(T(a.from)):dayStart(date),e=T(a.to)?toMin(T(a.to)):dayEnd();
+        const sl=e>s?freeSlots(date,s,e,Math.max(5,+a.min_minutes||15)):[];
+        return JSON.stringify({date,window:fromMin(s)+'-'+fromMin(e),slots:sl.map(x=>({from:fromMin(x[0]),to:fromMin(x[1]),min:x[1]-x[0]})),total_free_min:sl.reduce((q,x)=>q+x[1]-x[0],0)});
+      }
       case 'plan_day':{
         const date=D(a.date)||today,n=new Date();
         const s=T(a.from)?toMin(T(a.from)):(date===today?Math.max(c5(n.getHours()*60+n.getMinutes()),480):480);
@@ -2491,81 +2638,131 @@ function runTool(name,a){
         const all=(a.include_existing?originRowsFor(date):[]).concat(rows);
         if(!all.length)return JSON.stringify({error:'no tasks to plan'});
         const pk=PRESETS[a.break_mode]?a.break_mode:(S.ai&&PRESETS[S.ai.preset]?S.ai.preset:'std');
-        const p=buildPlan({date,s,e,P:PRESETS[pk],pkey:pk,rows:all,back:!(S.ai&&S.ai.back===false)});
-        p.addBreaks=!(S.ai&&S.ai.brk===false);p.alts=[];p.next=null;chatCard=p;
+        const p=mkChatPlan({date,s,e,P:PRESETS[pk],pkey:pk,rows:all,back:!(S.ai&&S.ai.back===false)});chatCard=p;
         return JSON.stringify({date,window:fromMin(s)+'-'+fromMin(e),scheduled:p.out.filter(x=>x.type==='task').map(x=>({time:fromMin(x.s)+'-'+fromMin(x.e),title:x.c.row.title})),not_fitting:p.missing.map(m=>({title:m.row.title,reason:m.reason})),moved_conflicts:p.conflicts.map(c=>({title:c.row.title,from:c.from,to:c.to})),free_min:p.free,note:'A preview card with an Apply button is shown to the user. The plan is NOT applied until they press it.'});
       }
     }
     return JSON.stringify({error:'unknown tool'});
   }catch(err){return JSON.stringify({error:String(err&&err.message||err)})}
 }
-async function callClaude(messages){
-  const r=await fetch(API_URL,{method:'POST',headers:{'content-type':'application/json','x-api-key':S.apiKey,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},
-    body:JSON.stringify({model:S.model||CHAT_MODELS[0][0],max_tokens:1500,system:chatSystem(),tools:TOOLS,messages})});
-  if(!r.ok){
-    let m='';try{const j=await r.json();m=j.error&&j.error.message||''}catch(_){}
-    const e=new Error(m||('HTTP '+r.status));e.status=r.status;throw e;
+function apiErr(r,m){const e=new Error(m||('HTTP '+r.status));e.status=r.status;return e}
+/* Claude: потоковый ответ (SSE) — текст появляется по мере генерации; системная часть и инструменты кэшируются */
+async function callClaude(messages,onText,signal){
+  const r=await fetch(API_URL,{method:'POST',signal,headers:{'content-type':'application/json','x-api-key':S.apiKey,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},
+    body:JSON.stringify({model:curModel()[0],max_tokens:2000,stream:true,
+      system:[{type:'text',text:CHAT_RULES,cache_control:{type:'ephemeral'}},{type:'text',text:chatDynamic()}],
+      tools:TOOLS,messages})});
+  if(!r.ok){let m='';try{const j=await r.json();m=j.error&&j.error.message||''}catch(_){}throw apiErr(r,m)}
+  if(!r.body||!/event-stream/.test(r.headers.get('content-type')||'')){   // запасной путь без потока
+    const j=await r.json();(j.content||[]).forEach(b=>{if(b.type==='text')onText(b.text)});return j;
   }
-  return r.json();
+  const reader=r.body.getReader(),dec=new TextDecoder(),blocks=[];let buf='',stop=null;
+  const handle=ev=>{
+    switch(ev.type){
+      case 'content_block_start':{const b=Object.assign({},ev.content_block);if(b.type==='tool_use'){b._json='';b.input={}}if(b.type==='text')b.text=b.text||'';blocks[ev.index]=b;break}
+      case 'content_block_delta':{const b=blocks[ev.index],d=ev.delta||{};if(!b)break;
+        if(d.type==='text_delta'){b.text+=d.text;onText(d.text)}else if(d.type==='input_json_delta')b._json+=d.partial_json||'';break}
+      case 'content_block_stop':{const b=blocks[ev.index];if(b&&b.type==='tool_use'){try{b.input=b._json?JSON.parse(b._json):{}}catch(_){b.input={}}delete b._json}break}
+      case 'message_delta':if(ev.delta&&ev.delta.stop_reason)stop=ev.delta.stop_reason;break;
+      case 'error':throw new Error((ev.error&&ev.error.message)||'stream error');
+    }
+  };
+  for(;;){
+    const {done,value}=await reader.read();if(done)break;
+    buf+=dec.decode(value,{stream:true}).replace(/\r/g,'');
+    let i;
+    while((i=buf.indexOf('\n\n'))>=0){
+      const chunk=buf.slice(0,i);buf=buf.slice(i+2);
+      const data=chunk.split('\n').filter(l=>l.startsWith('data:')).map(l=>l.slice(5).trim()).join('');
+      if(!data)continue;let ev;try{ev=JSON.parse(data)}catch(_){continue}
+      handle(ev);
+    }
+  }
+  return {content:blocks.filter(b=>b&&!(b.type==='text'&&!b.text)),stop_reason:stop};
 }
-async function callGroq(messages){
+async function callGroq(messages,signal){
   const tools=TOOLS.map(t=>({type:'function',function:{name:t.name,description:t.description,parameters:t.input_schema}}));
-  const r=await fetch('https://api.groq.com/openai/v1/chat/completions',{method:'POST',headers:{'content-type':'application/json','authorization':'Bearer '+S.groqKey},
-    body:JSON.stringify({model:curModel()[0],max_tokens:1500,temperature:0.3,messages,tools,tool_choice:'auto'})});
-  if(!r.ok){
-    let m='';try{const j=await r.json();m=j.error&&j.error.message||''}catch(_){}
-    const e=new Error(m||('HTTP '+r.status));e.status=r.status;throw e;
-  }
+  const r=await fetch('https://api.groq.com/openai/v1/chat/completions',{method:'POST',signal,headers:{'content-type':'application/json','authorization':'Bearer '+S.groqKey},
+    body:JSON.stringify({model:curModel()[0],max_tokens:2000,temperature:0.3,messages,tools,tool_choice:'auto'})});
+  if(!r.ok){let m='';try{const j=await r.json();m=j.error&&j.error.message||''}catch(_){}throw apiErr(r,m)}
   return r.json();
 }
-async function llmTurn(){
+const TOO_LONG=()=>LT('Не удалось закончить за разумное число шагов. Попробуйте переформулировать.','I could not finish in a reasonable number of steps. Try rephrasing.','Қадамдар саны шектен асты. Басқаша тұжырымдап көріңіз.');
+function runToolLive(name,args){chatStatus=toolLabel(name);liveUpd();const out=runTool(name,args);return out}
+async function llmTurn(signal){
   const hist=[];
   chatMsgs.forEach(m=>{
     const role=m.r==='u'?'user':'assistant';
     if(hist.length&&hist[hist.length-1].role===role)hist[hist.length-1].content+='\n'+m.t;else hist.push({role,content:m.t});
   });
   let msgs=hist.slice(-20);while(msgs.length&&msgs[0].role!=='user')msgs.shift();
-  chatCard=null;
+  chatCard=null;chatLive='';
+  const push=t=>{if(!t)return;chatStatus='';chatLive+=t;liveUpd()};
+  const sep=()=>{if(chatLive.trim()&&!/\n$/.test(chatLive))chatLive+='\n'};
+  const done=extra=>({t:(chatLive.trim()+(extra?'\n'+extra:'')).trim()||LT('Готово.','Done.','Дайын.'),plan:chatCard});
   if(prov()==='groq'){
     const gm=[{role:'system',content:chatSystem()}].concat(msgs);
     for(let i=0;i<8;i++){
-      const res=await callGroq(gm),m=(res.choices&&res.choices[0]&&res.choices[0].message)||{},calls=m.tool_calls||[];
+      const res=await callGroq(gm,signal),m=(res.choices&&res.choices[0]&&res.choices[0].message)||{},calls=m.tool_calls||[];
       if(calls.length){
+        if(m.content){push(m.content);sep()}
         gm.push({role:'assistant',content:m.content||null,tool_calls:calls});
-        calls.forEach(c=>{let args={};try{args=JSON.parse(c.function.arguments||'{}')}catch(_){}gm.push({role:'tool',tool_call_id:c.id,content:runTool(c.function.name,args)})});
+        calls.forEach(c=>{let args={};try{args=JSON.parse(c.function.arguments||'{}')}catch(_){}gm.push({role:'tool',tool_call_id:c.id,content:runToolLive(c.function.name,args)})});
         continue;
       }
-      addMsg('a',(m.content||'').trim()||LT('Готово.','Done.','Дайын.'),chatCard);chatCard=null;return;
+      push(m.content||'');return done();
     }
-    addMsg('a',LT('Не удалось закончить за разумное число шагов. Попробуйте переформулировать.','I could not finish in a reasonable number of steps. Try rephrasing.','Қадамдар саны шектен асты. Басқаша тұжырымдап көріңіз.'),chatCard);chatCard=null;return;
+    return done(TOO_LONG());
   }
   for(let i=0;i<8;i++){
-    const res=await callClaude(msgs),content=res.content||[],uses=content.filter(b=>b.type==='tool_use');
+    const res=await callClaude(msgs,push,signal),content=res.content||[],uses=content.filter(b=>b.type==='tool_use');
     if(res.stop_reason==='tool_use'&&uses.length){
+      sep();
       msgs.push({role:'assistant',content});
-      msgs.push({role:'user',content:uses.map(u=>({type:'tool_result',tool_use_id:u.id,content:runTool(u.name,u.input||{})}))});
+      msgs.push({role:'user',content:uses.map(u=>({type:'tool_result',tool_use_id:u.id,content:runToolLive(u.name,u.input||{})}))});
       continue;
     }
-    const txt=content.filter(b=>b.type==='text').map(b=>b.text).join('\n').trim()||LT('Готово.','Done.','Дайын.');
-    addMsg('a',txt,chatCard);chatCard=null;return;
+    return done();
   }
-  addMsg('a',LT('Не удалось закончить за разумное число шагов. Попробуйте переформулировать.','I could not finish in a reasonable number of steps. Try rephrasing.','Қадамдар саны шектен асты. Басқаша тұжырымдап көріңіз.'),chatCard);chatCard=null;
+  return done(TOO_LONG());
 }
 async function chatSend(text){
   text=String(text||'').trim();if(!text||chatBusy)return;
-  addMsg('u',text);chatBusy=true;setChatUI();renderChat();
+  addMsg('u',text);
+  const before=stateSig();
+  chatBusy=true;chatLive='';chatStatus='';chatCard=null;chatAbort=hasKey()?new AbortController():null;
+  setChatUI();renderChat();
+  let r;
   try{
-    if(hasKey())await llmTurn();
-    else{await new Promise(r=>setTimeout(r,250));const r=offlineReply(text);addMsg('a',r.t,r.plan||null)}
+    if(hasKey())r=await llmTurn(chatAbort.signal);
+    else{await new Promise(res=>setTimeout(res,250));r=offlineReply(text)}
   }catch(err){
     let m;
-    if(err&&err.status===401)m=LT('⚠️ Ключ API не принят. Проверьте его в ⚙️.','⚠️ The API key was rejected. Check it in ⚙️.','⚠️ API кілті қабылданбады. ⚙️ ішінде тексеріңіз.');
+    if(err&&err.name==='AbortError')m=(chatLive.trim()?chatLive.trim()+'\n':'')+LT('⏹ Остановлено.','⏹ Stopped.','⏹ Тоқтатылды.');
+    else if(err&&err.status===401)m=LT('⚠️ Ключ API не принят. Проверьте его в ⚙️.','⚠️ The API key was rejected. Check it in ⚙️.','⚠️ API кілті қабылданбады. ⚙️ ішінде тексеріңіз.');
     else if(err&&err.status===429)m=LT('⚠️ Слишком много запросов или закончился лимит. Попробуйте позже.','⚠️ Too many requests or the limit is used up. Try again later.','⚠️ Сұраныс тым көп немесе лимит таусылды. Кейінірек көріңіз.');
+    else if(err&&(err.status===529||err.status===503))m=LT('⚠️ Сервер ИИ перегружен. Попробуйте через минуту.','⚠️ The AI server is overloaded. Try again in a minute.','⚠️ ЖИ сервері бос емес. Бір минуттан соң көріңіз.');
     else if(err instanceof TypeError)m=LT('⚠️ Нет связи с сервером ИИ. Проверьте интернет.','⚠️ Cannot reach the AI server. Check your internet.','⚠️ ЖИ серверіне қосылу мүмкін емес. Интернетті тексеріңіз.');
     else m=LT('⚠️ Ошибка: {0}','⚠️ Error: {0}','⚠️ Қате: {0}',String(err&&err.message||err).slice(0,200));
-    addMsg('a',m);
+    r={t:m,plan:chatCard};
   }
-  chatBusy=false;setChatUI();renderChat();
+  chatBusy=false;chatAbort=null;chatLive='';chatStatus='';chatCard=null;
+  const msg=addMsg('a',r.t,r.plan||null);
+  const after=stateSig();
+  if(after!==before)Object.defineProperty(msg,'undo',{value:{pre:before,post:after},writable:true,enumerable:false});
+  setChatUI();renderChat();
+}
+/* голосовой ввод (Chrome, Edge, Safari) */
+const SRec=window.SpeechRecognition||window.webkitSpeechRecognition;let rec=null;
+function micToggle(){
+  if(rec){try{rec.stop()}catch(_){}return}
+  if(!SRec)return;
+  const inp=$('#chat-in'),btn=$('#chat-mic'),base=inp.value.trim()?inp.value.replace(/\s*$/,' '):'';
+  rec=new SRec();rec.lang={ru:'ru-RU',en:'en-US',kk:'kk-KZ'}[LANG]||'ru-RU';rec.interimResults=true;rec.continuous=false;
+  rec.onresult=e=>{let s='';for(let i=0;i<e.results.length;i++)s+=e.results[i][0].transcript;inp.value=base+s;inp.dispatchEvent(new Event('input'))};
+  rec.onerror=e=>{if(e.error==='not-allowed'||e.error==='service-not-allowed')toast(LT('Нет доступа к микрофону — разрешите его в настройках браузера.','No microphone access — allow it in the browser settings.','Микрофонға рұқсат жоқ — браузер баптауларында рұқсат етіңіз.'))};
+  rec.onend=()=>{rec=null;btn.classList.remove('on');if(!(window.matchMedia&&matchMedia('(hover:none)').matches))inp.focus()};
+  try{rec.start();btn.classList.add('on')}catch(_){rec=null}
 }
 (function bindChat(){
   const panel=$('#chat-panel'),inp=$('#chat-in'),form=$('#chat-form');
@@ -2577,6 +2774,9 @@ async function chatSend(text){
       case 'settings':{const s=$('#chat-set');s.hidden=!s.hidden;break}
       case 'chip':chatSend(b.dataset.q);break;
       case 'apply':chatApply(+b.dataset.i);break;
+      case 'alt':chatAlt(+b.dataset.i,b.dataset.k,b.dataset.v);break;
+      case 'undo':chatUndo(+b.dataset.i);break;
+      case 'mic':micToggle();break;
       case 'save-key':{
         const v=$('#chat-key').value.trim();
         if(!v&&!hasKey()){toast(LT('Введите ключ API','Enter the API key','API кілтін енгізіңіз'));break}
@@ -2585,15 +2785,21 @@ async function chatSend(text){
         save();$('#chat-key').value='';setChatUI();renderChat();$('#chat-set').hidden=true;toast(L('Изменения сохранены'));break}
       case 'rm-key':if(prov()==='groq')delete S.groqKey;else delete S.apiKey;save();setChatUI();renderChat();toast(LT('Ключ удалён','Key removed','Кілт жойылды'));break;
       case 'clear':{
-        if(!chatMsgs.length)break;
+        if(!chatMsgs.length||chatBusy)break;
         const backup=chatMsgs.slice();chatMsgs.length=0;chatAwait=null;S.chat=chatMsgs;save();renderChat();
         toast(LT('Чат очищен','Chat cleared','Чат тазаланды'),{action:L('Вернуть'),onAction:()=>{backup.forEach(m=>chatMsgs.push(m));S.chat=chatMsgs;save();renderChat()}});break}
     }
   });
   $('#chat-prov').addEventListener('change',e=>{S.provider=e.target.value;save();setChatUI();renderChat()});
-  form.addEventListener('submit',e=>{e.preventDefault();const v=inp.value;inp.value='';inp.style.height='auto';chatSend(v)});
+  $('#chat-mic').hidden=!SRec;
+  form.addEventListener('submit',e=>{
+    e.preventDefault();
+    if(chatBusy){if(chatAbort)chatAbort.abort();return}   // кнопка ■ — остановить ответ
+    if(rec){try{rec.stop()}catch(_){}}
+    const v=inp.value;inp.value='';inp.style.height='auto';chatSend(v);
+  });
   inp.addEventListener('keydown',e=>{
-    if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();if(form.requestSubmit)form.requestSubmit();else form.dispatchEvent(new Event('submit',{cancelable:true}))}
+    if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();if(chatBusy)return;if(form.requestSubmit)form.requestSubmit();else form.dispatchEvent(new Event('submit',{cancelable:true}))}
   });
   inp.addEventListener('input',()=>{inp.style.height='auto';inp.style.height=Math.min(inp.scrollHeight,120)+'px'});
   document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!panel.hidden&&panel.contains(document.activeElement))closeChat()});
