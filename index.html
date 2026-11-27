@@ -802,7 +802,7 @@ button,a,label,input,select{touch-action:manipulation;-webkit-tap-highlight-colo
     <label class="fld"><span>Провайдер ИИ</span><select id="chat-prov"><option value="anthropic">Claude (Anthropic)</option><option value="groq">Groq</option></select></label>
     <label class="fld"><span id="chat-key-l">Ключ Anthropic API</span><input type="password" id="chat-key" placeholder="sk-ant-…" autocomplete="off" spellcheck="false"></label>
     <label class="fld"><span>Модель</span><select id="chat-model"></select></label>
-    <p class="ai-hint">Ключ хранится только в этом браузере и отправляется только выбранному провайдеру (api.anthropic.com или api.groq.com). Используйте на личном устройстве. Без ключа работает встроенный помощник — он понимает простые команды.</p>
+    <p class="ai-hint">Свой ключ не обязателен: после входа в аккаунт работает ИИ MyDay с дневным лимитом. Свой ключ снимает лимит — он хранится только в этом браузере и отправляется только выбранному провайдеру (api.anthropic.com или api.groq.com).</p>
     <div class="chat-setbtns"><button type="button" class="btn ghost danger" data-chat="rm-key">Удалить ключ</button><button type="button" class="btn primary" data-chat="save-key">Сохранить</button></div>
   </div>
   <div class="chat-log" id="chat-log" role="log" aria-live="polite"></div>
@@ -1191,7 +1191,7 @@ function authErr(e){
 function authSignedIn(user){
   cloudUser=user;
   document.getElementById('auth').hidden=true;
-  setSync('busy');cloudSync();
+  setSync('busy');cloudSync();aiInfo();
 }
 async function authSubmit(ev){
   ev.preventDefault();
@@ -1237,7 +1237,7 @@ async function authInit(){
     else if(a==='logout')authLogout();
   });
   document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!box.hidden&&authMode==='account')box.hidden=true});
-  SB.auth.onAuthStateChange(ev=>{if(ev==='SIGNED_OUT'&&cloudUser&&!loggingOut){cloudUser=null;setTimeout(()=>authShow('login'),0)}});
+  SB.auth.onAuthStateChange(ev=>{if(ev==='SIGNED_OUT'&&cloudUser&&!loggingOut){cloudUser=null;srvAI=null;setTimeout(()=>authShow('login'),0)}});
   document.addEventListener('visibilitychange',()=>{
     if(!cloudUser)return;
     if(document.hidden){if(getMeta().dirty){clearTimeout(cloudTimer);cloudPush()}}
@@ -2155,9 +2155,9 @@ function LT(ru,en,kk){X(ru,en,kk);return L.apply(null,[ru].concat([].slice.call(
  ['Провайдер ИИ','AI provider','ЖИ провайдері'],
  ['Модель','Model','Модель'],
  ['Удалить ключ','Remove key','Кілтті жою'],
- ['Ключ хранится только в этом браузере и отправляется только выбранному провайдеру (api.anthropic.com или api.groq.com). Используйте на личном устройстве. Без ключа работает встроенный помощник — он понимает простые команды.',
-  'The key is stored only in this browser and is sent only to the selected provider (api.anthropic.com or api.groq.com). Use it on a personal device. Without a key the built-in assistant works — it understands simple commands.',
-  'Кілт тек осы браузерде сақталады және тек таңдалған провайдерге (api.anthropic.com немесе api.groq.com) жіберіледі. Жеке құрылғыда қолданыңыз. Кілтсіз кіріктірілген көмекші жұмыс істейді — ол қарапайым командаларды түсінеді.']
+ ['Свой ключ не обязателен: после входа в аккаунт работает ИИ MyDay с дневным лимитом. Свой ключ снимает лимит — он хранится только в этом браузере и отправляется только выбранному провайдеру (api.anthropic.com или api.groq.com).',
+  'Your own key is optional: after signing in, MyDay AI works with a daily limit. Your own key removes the limit — it is stored only in this browser and sent only to the selected provider (api.anthropic.com or api.groq.com).',
+  'Өз кілтіңіз міндетті емес: аккаунтқа кіргеннен кейін күндік лимиті бар MyDay ЖИ жұмыс істейді. Өз кілтіңіз лимитті алып тастайды — ол тек осы браузерде сақталады және тек таңдалған провайдерге жіберіледі.']
 ].forEach(r=>X(r[0],r[1],r[2]));
 
 const API_URL='https://api.anthropic.com/v1/messages';
@@ -2194,13 +2194,30 @@ function toolLabel(n){
     add_goal:LT('Добавляю цель…','Adding a goal…','Мақсат қосып жатырмын…'),plan_day:LT('Составляю план…','Building a plan…','Жоспар құрып жатырмын…'),
     find_free_time:LT('Ищу свободное время…','Looking for free time…','Бос уақыт іздеп жатырмын…')})[n]||'…';
 }
-const GROQ_MODELS=[['llama-3.3-70b-versatile','Llama 3.3 70B'],['openai/gpt-oss-120b','GPT-OSS 120B'],['llama-3.1-8b-instant','Llama 3.1 8B']];
-const prov=()=>S.provider==='groq'?'groq':'anthropic';
-const curKey=()=>prov()==='groq'?S.groqKey:S.apiKey;
-const curModels=()=>prov()==='groq'?GROQ_MODELS:CHAT_MODELS;
-const curModel=()=>{const id=prov()==='groq'?S.groqModel:S.model;return curModels().find(x=>x[0]===id)||curModels()[0]};
-const provName=()=>prov()==='groq'?'Groq':'Claude';
+const GROQ_MODELS=[['openai/gpt-oss-120b','GPT-OSS 120B'],['openai/gpt-oss-20b','GPT-OSS 20B (быстрее)'],['qwen/qwen3.8-27b','Qwen 3.8 27B']];
+const ownProv=()=>S.provider==='groq'?'groq':'anthropic';          // провайдер для своего ключа (настройки ⚙️)
+const curKey=()=>ownProv()==='groq'?S.groqKey:S.apiKey;
+const curModels=()=>ownProv()==='groq'?GROQ_MODELS:CHAT_MODELS;
+const curModel=()=>{const id=ownProv()==='groq'?S.groqModel:S.model;return curModels().find(x=>x[0]===id)||curModels()[0]};
 const hasKey=()=>typeof curKey()==='string'&&curKey().length>10;
+/* общий ИИ MyDay: ключ лежит на сервере Supabase (Edge Function ai-chat), пользователю ключ не нужен */
+let srvAI=null;   // {provider, model, limit, left} — приходит с сервера после входа
+const aiMode=()=>hasKey()?'key':(srvAI&&cloudUser?'server':'offline');
+const useLLM=()=>aiMode()!=='offline';
+const prov=()=>aiMode()==='server'?srvAI.provider:ownProv();      // формат запросов (anthropic / groq)
+const provName=()=>prov()==='groq'?'Groq':'Claude';
+async function aiFetch(body,signal){
+  let tok=null;try{const r=await SB.auth.getSession();tok=r.data&&r.data.session&&r.data.session.access_token}catch(_){}
+  if(!tok){const e=new Error('not_signed_in');e.status=401;throw e}
+  const r=await fetch(SB_URL+'/functions/v1/ai-chat',{method:'POST',signal,headers:{'content-type':'application/json','authorization':'Bearer '+tok,'apikey':SB_KEY},body:JSON.stringify(body)});
+  const left=r.headers.get('x-ai-left');if(left!=null&&srvAI)srvAI.left=+left;
+  return r;
+}
+async function aiInfo(){
+  if(!SB||!cloudUser){srvAI=null;return}
+  try{const r=await aiFetch({op:'info'});srvAI=r.ok?await r.json():null;if(srvAI&&!srvAI.provider)srvAI=null}catch(_){srvAI=null}
+  try{refreshChat()}catch(_){}
+}
 const dayLabel=d=>relLabel(d)||(WD[parse(d).getDay()]+', '+fmtDate(d));
 
 function addMsg(r,t,plan){
@@ -2241,9 +2258,11 @@ function renderChat(){
   $('#chat-chips').innerHTML=smartChips().map(q=>`<button type="button" class="fchip" data-chat="chip" data-q="${esc(q)}" ${chatBusy?'disabled':''}>${esc(q)}</button>`).join('');
 }
 function setChatUI(){
-  const m=curModel(),g=prov()==='groq';
-  $('#chat-mode').textContent=hasKey()?LT('Режим: {0} ({1})','Mode: {0} ({1})','Режим: {0} ({1})',provName(),m[1]):LT('Режим: встроенный помощник','Mode: built-in assistant','Режим: кіріктірілген көмекші');
-  $('#chat-prov').value=prov();
+  const m=curModel(),g=ownProv()==='groq',md=aiMode();
+  $('#chat-mode').textContent=md==='key'?LT('Режим: {0} ({1})','Mode: {0} ({1})','Режим: {0} ({1})',provName(),m[1])
+    :md==='server'?LT('Режим: ИИ MyDay · осталось сегодня: {0}','Mode: MyDay AI · left today: {0}','Режим: MyDay ЖИ · бүгін қалды: {0}',srvAI.left)
+    :LT('Режим: встроенный помощник','Mode: built-in assistant','Режим: кіріктірілген көмекші');
+  $('#chat-prov').value=ownProv();
   $('#chat-key-l').textContent=g?LT('Ключ Groq API','Groq API key','Groq API кілті'):L('Ключ Anthropic API');
   $('#chat-key').placeholder=g?'gsk_…':'sk-ant-…';
   $('#chat-model').innerHTML=curModels().map(x=>`<option value="${x[0]}" ${x[0]===m[0]?'selected':''}>${x[1]}</option>`).join('');
@@ -2563,7 +2582,8 @@ const CHAT_RULES='You are the built-in planning assistant of MyDay, a day/week p
  '- If something important is ambiguous, ask ONE short question instead of guessing.\n'+
  '- Categories: study, work, sport, rest, home, other. Priority 3=high, 2=normal, 1=low.\n'+
  '- After using tools confirm briefly what changed (titles, day, time). The user has an Undo button for your changes, so do not ask for confirmation of simple edits.\n'+
- '- Never show task ids. Light markdown only (**bold**, "- " lists). No tables, no headings.';
+ '- Never show task ids. Light markdown only (**bold**, "- " lists). No tables, no headings.\n'+
+ 'Free conversation: you are not limited to the planner. Chat naturally about anything the user brings up — answer questions, explain school topics and homework step by step, give study and productivity tips, motivate, brainstorm, translate, or just talk. Use planner tools only when the request is about their schedule, tasks or goals. When it fits naturally, you may offer to turn advice into tasks (e.g. "Добавить это в план?"), but do not push it. Keep answers reasonably short unless the user asks for detail. Be kind and age-appropriate: many users are school students.';
 function chatDynamic(){
   const n=new Date(),t=todayKey();
   return 'Now: '+t+' ('+LD.en.WD[n.getDay()]+'), local time '+pad(n.getHours())+':'+pad(n.getMinutes())+'. UI language: '+LANG+'. Day open in the app: '+cur+'. Usual end of the day: '+((S.ai&&S.ai.end)||'22:00')+'.\n'+
@@ -2648,10 +2668,12 @@ function runTool(name,a){
 function apiErr(r,m){const e=new Error(m||('HTTP '+r.status));e.status=r.status;return e}
 /* Claude: потоковый ответ (SSE) — текст появляется по мере генерации; системная часть и инструменты кэшируются */
 async function callClaude(messages,onText,signal){
-  const r=await fetch(API_URL,{method:'POST',signal,headers:{'content-type':'application/json','x-api-key':S.apiKey,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},
-    body:JSON.stringify({model:curModel()[0],max_tokens:2000,stream:true,
-      system:[{type:'text',text:CHAT_RULES,cache_control:{type:'ephemeral'}},{type:'text',text:chatDynamic()}],
-      tools:TOOLS,messages})});
+  const payload={max_tokens:2000,stream:true,
+    system:[{type:'text',text:CHAT_RULES,cache_control:{type:'ephemeral'}},{type:'text',text:chatDynamic()}],
+    tools:TOOLS,messages};
+  const r=aiMode()==='server'?await aiFetch({op:'chat',payload},signal)
+    :await fetch(API_URL,{method:'POST',signal,headers:{'content-type':'application/json','x-api-key':S.apiKey,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},
+      body:JSON.stringify(Object.assign({model:curModel()[0]},payload))});
   if(!r.ok){let m='';try{const j=await r.json();m=j.error&&j.error.message||''}catch(_){}throw apiErr(r,m)}
   if(!r.body||!/event-stream/.test(r.headers.get('content-type')||'')){   // запасной путь без потока
     const j=await r.json();(j.content||[]).forEach(b=>{if(b.type==='text')onText(b.text)});return j;
@@ -2682,8 +2704,10 @@ async function callClaude(messages,onText,signal){
 }
 async function callGroq(messages,signal){
   const tools=TOOLS.map(t=>({type:'function',function:{name:t.name,description:t.description,parameters:t.input_schema}}));
-  const r=await fetch('https://api.groq.com/openai/v1/chat/completions',{method:'POST',signal,headers:{'content-type':'application/json','authorization':'Bearer '+S.groqKey},
-    body:JSON.stringify({model:curModel()[0],max_tokens:2000,temperature:0.3,messages,tools,tool_choice:'auto'})});
+  const payload={max_tokens:2000,temperature:0.3,messages,tools,tool_choice:'auto'};
+  const r=aiMode()==='server'?await aiFetch({op:'chat',payload},signal)
+    :await fetch('https://api.groq.com/openai/v1/chat/completions',{method:'POST',signal,headers:{'content-type':'application/json','authorization':'Bearer '+S.groqKey},
+      body:JSON.stringify(Object.assign({model:curModel()[0]},payload))});
   if(!r.ok){let m='';try{const j=await r.json();m=j.error&&j.error.message||''}catch(_){}throw apiErr(r,m)}
   return r.json();
 }
@@ -2728,23 +2752,36 @@ async function llmTurn(signal){
 }
 async function chatSend(text){
   text=String(text||'').trim();if(!text||chatBusy)return;
+  if(aiMode()==='server'&&srvAI.left<=0&&!hasKey()){
+    addMsg('u',text);const before=stateSig(),o=offlineReply(text);
+    const msg=addMsg('a',LT('Лимит ИИ на сегодня закончился — завтра снова можно. Пока отвечает встроенный помощник:','The AI limit for today is used up — it resets tomorrow. The built-in assistant answers for now:','Бүгінгі ЖИ лимиті таусылды — ертең қайта болады. Әзірге кіріктірілген көмекші жауап береді:')+'\n'+o.t,o.plan||null);
+    const after=stateSig();if(after!==before)Object.defineProperty(msg,'undo',{value:{pre:before,post:after},writable:true,enumerable:false});
+    renderChat();return;
+  }
   addMsg('u',text);
   const before=stateSig();
-  chatBusy=true;chatLive='';chatStatus='';chatCard=null;chatAbort=hasKey()?new AbortController():null;
+  chatBusy=true;chatLive='';chatStatus='';chatCard=null;chatAbort=useLLM()?new AbortController():null;
   setChatUI();renderChat();
   let r;
   try{
-    if(hasKey())r=await llmTurn(chatAbort.signal);
+    if(useLLM())r=await llmTurn(chatAbort.signal);
     else{await new Promise(res=>setTimeout(res,250));r=offlineReply(text)}
   }catch(err){
-    let m;
-    if(err&&err.name==='AbortError')m=(chatLive.trim()?chatLive.trim()+'\n':'')+LT('⏹ Остановлено.','⏹ Stopped.','⏹ Тоқтатылды.');
+    let m;const em=String(err&&err.message||'');
+    if(aiMode()==='server'&&/daily_limit|ai_not_configured|not_signed_in/.test(em)&&!chatLive.trim()){
+      // общий ИИ недоступен — отвечает встроенный помощник, пользователь не остаётся без ответа
+      if(/daily_limit/.test(em)){srvAI.left=0;m=LT('Лимит ИИ на сегодня закончился — завтра снова можно. Пока отвечает встроенный помощник:','The AI limit for today is used up — it resets tomorrow. The built-in assistant answers for now:','Бүгінгі ЖИ лимиті таусылды — ертең қайта болады. Әзірге кіріктірілген көмекші жауап береді:')}
+      else{srvAI=null;m=''}
+      const o=offlineReply(text);r={t:(m?m+'\n':'')+o.t,plan:o.plan||null};
+    }
+    else if(err&&err.name==='AbortError')m=(chatLive.trim()?chatLive.trim()+'\n':'')+LT('⏹ Остановлено.','⏹ Stopped.','⏹ Тоқтатылды.');
+    else if(/daily_limit/.test(em))m=LT('Лимит ИИ на сегодня закончился — завтра снова можно.','The AI limit for today is used up — it resets tomorrow.','Бүгінгі ЖИ лимиті таусылды — ертең қайта болады.');
     else if(err&&err.status===401)m=LT('⚠️ Ключ API не принят. Проверьте его в ⚙️.','⚠️ The API key was rejected. Check it in ⚙️.','⚠️ API кілті қабылданбады. ⚙️ ішінде тексеріңіз.');
     else if(err&&err.status===429)m=LT('⚠️ Слишком много запросов или закончился лимит. Попробуйте позже.','⚠️ Too many requests or the limit is used up. Try again later.','⚠️ Сұраныс тым көп немесе лимит таусылды. Кейінірек көріңіз.');
     else if(err&&(err.status===529||err.status===503))m=LT('⚠️ Сервер ИИ перегружен. Попробуйте через минуту.','⚠️ The AI server is overloaded. Try again in a minute.','⚠️ ЖИ сервері бос емес. Бір минуттан соң көріңіз.');
     else if(err instanceof TypeError)m=LT('⚠️ Нет связи с сервером ИИ. Проверьте интернет.','⚠️ Cannot reach the AI server. Check your internet.','⚠️ ЖИ серверіне қосылу мүмкін емес. Интернетті тексеріңіз.');
     else m=LT('⚠️ Ошибка: {0}','⚠️ Error: {0}','⚠️ Қате: {0}',String(err&&err.message||err).slice(0,200));
-    r={t:m,plan:chatCard};
+    if(!r)r={t:m,plan:chatCard};
   }
   chatBusy=false;chatAbort=null;chatLive='';chatStatus='';chatCard=null;
   const msg=addMsg('a',r.t,r.plan||null);
@@ -2779,11 +2816,11 @@ function micToggle(){
       case 'mic':micToggle();break;
       case 'save-key':{
         const v=$('#chat-key').value.trim();
-        if(!v&&!hasKey()){toast(LT('Введите ключ API','Enter the API key','API кілтін енгізіңіз'));break}
-        if(v){if(prov()==='groq')S.groqKey=v;else S.apiKey=v}
-        if(prov()==='groq')S.groqModel=$('#chat-model').value;else S.model=$('#chat-model').value;
+        if(!v&&!hasKey()){$('#chat-set').hidden=true;setChatUI();break}   // без своего ключа — работает ИИ MyDay
+        if(v){if(ownProv()==='groq')S.groqKey=v;else S.apiKey=v}
+        if(ownProv()==='groq')S.groqModel=$('#chat-model').value;else S.model=$('#chat-model').value;
         save();$('#chat-key').value='';setChatUI();renderChat();$('#chat-set').hidden=true;toast(L('Изменения сохранены'));break}
-      case 'rm-key':if(prov()==='groq')delete S.groqKey;else delete S.apiKey;save();setChatUI();renderChat();toast(LT('Ключ удалён','Key removed','Кілт жойылды'));break;
+      case 'rm-key':if(ownProv()==='groq')delete S.groqKey;else delete S.apiKey;save();setChatUI();renderChat();toast(LT('Ключ удалён','Key removed','Кілт жойылды'));break;
       case 'clear':{
         if(!chatMsgs.length||chatBusy)break;
         const backup=chatMsgs.slice();chatMsgs.length=0;chatAwait=null;S.chat=chatMsgs;save();renderChat();
