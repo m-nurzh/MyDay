@@ -445,6 +445,9 @@ button,a,label,input,select{touch-action:manipulation;-webkit-tap-highlight-colo
 @keyframes sheet{from{transform:translateY(40px);opacity:.4}to{transform:none;opacity:1}}
 @media (prefers-reduced-motion: reduce){*{transition:none!important;animation:none!important}}
 
+.choice-btns.stack{flex-direction:column;align-items:stretch}
+.choice-btns.stack .btn{flex:none;padding:12px;white-space:normal}
+
 /* ===== ИИ-помощник ===== */
 .headbtns{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .btn.ai{background:linear-gradient(135deg,var(--accent),var(--c-work));color:var(--on-accent);border-color:transparent}
@@ -960,7 +963,10 @@ const TR3=[
  ["+ неделя","+ week","+ апта"],["Другая дата","Another date","Басқа күн"],
  ["🔁 Задача повторяется — перенесётся только этот раз.","🔁 This task repeats — only this occurrence will be moved.","🔁 Тапсырма қайталанады — тек осы жолы көшіріледі."],
  ["«{0}» повторяется {1}. Что удалить?","“{0}” repeats {1}. What should be deleted?","«{0}» тапсырмасы қайталанады: {1}. Нені жою керек?"],
- ["Только {0}","Only {0}","Тек {0}"],["Всю серию","Entire series","Бүкіл қатар"],
+ ["Только {0}","Only {0}","Тек {0}"],
+ ["С {0} и дальше (выполненное останется)","From {0} onward (completed stays)","{0} бастап әрі қарай (орындалғаны қалады)"],
+ ["Всю серию вместе с историей","Entire series with its history","Бүкіл қатарды тарихымен бірге"],
+ ["«{0}» больше не повторяется. Выполненное сохранено.","“{0}” no longer repeats. Completed days are kept.","«{0}» енді қайталанбайды. Орындалғаны сақталды."],
  ["Убрано на {0}","Removed for {0}","{0} күнінен алынды"],["Вернуть","Undo","Қайтару"],
  ["Удалено: «{0}»","Deleted: “{0}”","Жойылды: «{0}»"],
  ["«{0}» перенесена на {1}, {2} — только в этот раз","“{0}” moved to {1}, {2} — this time only","«{0}» {1}, {2} күніне көшірілді — тек осы жолы"],
@@ -1291,6 +1297,8 @@ function occursOn(t,d){
   if(!isRep(t))return t.date===d;
   if(d<t.date)return false;
   if(t.skip&&t.skip.includes(d))return false;
+  // серия остановлена: после until остаются только уже выполненные дни
+  if(t.until&&d>t.until&&!(t.doneDates&&t.doneDates[d]))return false;
   const dow=parse(d).getDay();
   if(t.repeat==='daily')return true;
   if(t.repeat==='weekdays')return dow>=1&&dow<=5;
@@ -1529,6 +1537,7 @@ function saveForm(){
       const wasRep=isRep(t);Object.assign(t,o);t.ds=0;
       if(wasRep&&!isRep(t)){t.done=false;t.doneDates={};t.skip=[]}
       if(!wasRep&&isRep(t)){t.doneDates=t.done?{[t.date]:true}:{};t.skip=[]}
+      if(t.until&&(!wasRep||!isRep(t)||t.date>t.until))delete t.until;
       toast(L('Изменения сохранены'));
     }
   }else{S.tasks.push(mkTask(o));toast(L('Добавлено: «{0}» — {1}, {2}',title,fmtDate(date),time))}
@@ -1537,10 +1546,10 @@ function saveForm(){
 }
 
 /* ---------- диалог выбора ---------- */
-function askChoice(text,opts){
+function askChoice(text,opts,stack){
   return new Promise(res=>{
     const dl=$('#choice');
-    dl.innerHTML=`<div class="choice"><p>${esc(text)}</p><div class="choice-btns">${opts.map(([v,l,c])=>`<button type="button" class="btn ${c||''}" data-v="${v}">${esc(l)}</button>`).join('')}</div></div>`;
+    dl.innerHTML=`<div class="choice"><p>${esc(text)}</p><div class="choice-btns ${stack?'stack':''}">${opts.map(([v,l,c])=>`<button type="button" class="btn ${c||''}" data-v="${v}">${esc(l)}</button>`).join('')}</div></div>`;
     let done=false;const fin=v=>{if(done)return;done=true;if(dl.open)dl.close();res(v)};
     dl.onclick=e=>{const b=e.target.closest('[data-v]');if(b)fin(b.dataset.v);else if(e.target===dl)fin('cancel')};
     dl.oncancel=()=>fin('cancel');
@@ -1582,11 +1591,24 @@ function askMove(id,from){
 function delTask(id,d){
   const t=find(id);if(!t)return;
   if(isRep(t)){
-    askChoice(L('«{0}» повторяется {1}. Что удалить?',dsp(t,'title'),REPEAT_SHORT[t.repeat]),[['cancel',L('Отмена'),'ghost'],['one',L('Только {0}',fmtDate(d))],['all',L('Всю серию'),'danger']]).then(v=>{
+    const opts=[['one',L('Только {0}',fmtDate(d))]];
+    if(!t.until||d<=t.until)opts.push(['stop',L('С {0} и дальше (выполненное останется)',fmtDate(d)),'primary']);
+    opts.push(['all',L('Всю серию вместе с историей'),'danger'],['cancel',L('Отмена'),'ghost']);
+    askChoice(L('«{0}» повторяется {1}. Что удалить?',dsp(t,'title'),REPEAT_SHORT[t.repeat]),opts,true).then(v=>{
       if(v==='one'){t.skip=t.skip||[];t.skip.push(d);save();render();toast(L('Убрано на {0}',fmtDate(d)),{action:L('Вернуть'),onAction:()=>{t.skip=t.skip.filter(x=>x!==d);save();render()}})}
+      else if(v==='stop')stopSeries(t,d);
       else if(v==='all')removeWithUndo(t);
     });
   }else removeWithUndo(t);
+}
+/* остановить серию с дня d: прошлые дни и всё выполненное остаются в истории */
+function stopSeries(t,d){
+  const hasDone=Object.keys(t.doneDates||{}).length>0;
+  if(d<=t.date&&!hasDone){removeWithUndo(t);return}   // истории нет — хранить нечего
+  const old=t.until,end=addDays(d,-1);
+  if(!old||end<old)t.until=end;
+  save();render();
+  toast(L('«{0}» больше не повторяется. Выполненное сохранено.',dsp(t,'title')),{action:L('Вернуть'),onAction:()=>{if(old)t.until=old;else delete t.until;save();render()}});
 }
 function removeWithUndo(t){
   const i=S.tasks.indexOf(t);S.tasks.splice(i,1);save();render();
@@ -1596,7 +1618,7 @@ function moveTask(id,from,to){
   if(from===to)return;const t=find(id);if(!t)return;
   if(isRep(t)){
     const done=isDone(t,from);t.skip=t.skip||[];t.skip.push(from);if(t.doneDates)delete t.doneDates[from];
-    S.tasks.push(Object.assign({},t,{id:uid(),date:to,repeat:'none',done,doneDates:{},skip:[]}));
+    S.tasks.push(Object.assign({},t,{id:uid(),date:to,repeat:'none',until:undefined,done,doneDates:{},skip:[]}));
     toast(L('«{0}» перенесена на {1}, {2} — только в этот раз',dsp(t,'title'),WD[parse(to).getDay()],fmtDate(to)));
   }else{t.date=to;toast(L('«{0}» → {1}, {2}',dsp(t,'title'),WD[parse(to).getDay()],fmtDate(to)))}
   save();render();
@@ -2457,7 +2479,11 @@ function chatDel(str){
   const t=hit.t,title=dsp(t,'title');
   if(isRep(t)&&!all){
     t.skip=t.skip||[];t.skip.push(hit.d);save();render();
-    return {t:LT('«{0}» повторяется — убрал только на {1}. Чтобы удалить всю серию, напишите «удали серию {0}».','“{0}” repeats — I removed it only for {1}. To delete the whole series, write “delete series {0}”.','«{0}» қайталанады — тек {1} күнінен алып тастадым. Бүкіл қатарды жою үшін «{0} қатарын жой» деп жазыңыз.',title,fmtDate(hit.d))};
+    return {t:LT('«{0}» повторяется — убрал только на {1}. Чтобы остановить всю серию (выполненное останется), напишите «удали серию {0}».','“{0}” repeats — I removed it only for {1}. To stop the whole series (completed days stay), write “delete series {0}”.','«{0}» қайталанады — тек {1} күнінен алып тастадым. Бүкіл қатарды тоқтату үшін (орындалғаны қалады) «{0} қатарын жой» деп жазыңыз.',title,fmtDate(hit.d))};
+  }
+  if(isRep(t)){
+    stopSeries(t,date||todayKey());
+    return {t:LT('Серия «{0}» остановлена, выполненные дни сохранены.','Series “{0}” is stopped, completed days are kept.','«{0}» қатары тоқтатылды, орындалған күндер сақталды.',title)};
   }
   removeWithUndo(t);
   return {t:LT('Удалил «{0}».','Deleted “{0}”.','«{0}» жойылды.',title)};
@@ -2551,7 +2577,7 @@ const TOOLS=[
  {name:'list_tasks',description:'List tasks between two dates (inclusive, max 31 days) with ids. Use when the snapshot in the system prompt is not enough.',input_schema:{type:'object',properties:{from:{type:'string',description:'YYYY-MM-DD'},to:{type:'string',description:'YYYY-MM-DD, optional'}},required:['from']}},
  {name:'add_task',description:'Add one task to the planner.',input_schema:{type:'object',properties:{title:{type:'string'},date:{type:'string',description:'YYYY-MM-DD'},time:{type:'string',description:'HH:MM start; omit to use the first free slot'},duration_min:{type:'integer'},category:{type:'string',enum:CAT_KEYS},priority:{type:'integer',enum:[1,2,3],description:'3 high, 2 normal, 1 low'},repeat:{type:'string',enum:['none','daily','weekdays','weekly']},reminder_min:{type:'integer',description:'minutes before start, -1 for none'},note:{type:'string'}},required:['title','date']}},
  {name:'update_task',description:'Change fields of an existing task (by id). For a non-repeating task "date" moves it.',input_schema:{type:'object',properties:{id:{type:'string'},title:{type:'string'},date:{type:'string'},time:{type:'string'},duration_min:{type:'integer'},category:{type:'string',enum:CAT_KEYS},priority:{type:'integer',enum:[1,2,3]},repeat:{type:'string',enum:['none','daily','weekdays','weekly']},note:{type:'string'}},required:['id']}},
- {name:'delete_task',description:'Delete a task. For a repeating task only the given date is removed unless all_occurrences is true.',input_schema:{type:'object',properties:{id:{type:'string'},date:{type:'string'},all_occurrences:{type:'boolean'}},required:['id']}},
+ {name:'delete_task',description:'Delete a task. For a repeating task only the given date is removed by default. all_occurrences=true stops the series from the given date (default today) and KEEPS past and completed days — use it when the user no longer plans to do the task. Add delete_history=true only if the user explicitly asks to erase the past/completed days too.',input_schema:{type:'object',properties:{id:{type:'string'},date:{type:'string'},all_occurrences:{type:'boolean'},delete_history:{type:'boolean'}},required:['id']}},
  {name:'set_done',description:'Mark a task occurrence done or not done.',input_schema:{type:'object',properties:{id:{type:'string'},date:{type:'string'},done:{type:'boolean'}},required:['id','date']}},
  {name:'move_task',description:'Move one occurrence of a task from one date to another (optionally changing the time).',input_schema:{type:'object',properties:{id:{type:'string'},from:{type:'string'},to:{type:'string'},time:{type:'string'}},required:['id','from','to']}},
  {name:'add_goal',description:'Add a goal to the weekly goals of the week containing the date.',input_schema:{type:'object',properties:{text:{type:'string'},date:{type:'string'}},required:['text']}},
@@ -2618,12 +2644,13 @@ function runTool(name,a){
         if([1,2,3].includes(+a.priority))t.prio=+a.priority;
         if(typeof a.note==='string')t.note=a.note.slice(0,300);
         if(D(a.date)&&!isRep(t))t.date=D(a.date);
-        if(['none','daily','weekdays','weekly'].includes(a.repeat)&&a.repeat!==t.repeat){t.repeat=a.repeat;t.doneDates={};t.skip=[]}
+        if(['none','daily','weekdays','weekly'].includes(a.repeat)&&a.repeat!==t.repeat){t.repeat=a.repeat;delete t.until;t.doneDates={};t.skip=[]}
         t.ds=0;save();render();return JSON.stringify({ok:true});
       }
       case 'delete_task':{
         const t=find(a.id);if(!t)return JSON.stringify({error:'task not found'});
         if(isRep(t)&&!a.all_occurrences){t.skip=t.skip||[];t.skip.push(D(a.date)||today);save();render();return JSON.stringify({ok:true,removed:'one occurrence'})}
+        if(isRep(t)&&!a.delete_history){stopSeries(t,D(a.date)||today);return JSON.stringify({ok:true,removed:'series stopped, past and completed days kept'})}
         removeWithUndo(t);return JSON.stringify({ok:true});
       }
       case 'set_done':{
